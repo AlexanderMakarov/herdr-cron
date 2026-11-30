@@ -154,14 +154,17 @@ func TestNewJobFormKeepsWhatWasTypedOnError(t *testing.T) {
 	before, _ := os.ReadFile(m.roots.JobsFile())
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 
+	// The command starts pre-filled on most platforms; empty it so the missing-command
+	// error is the same everywhere.
+	m.form.inputs[fieldBody].SetValue("")
 	// q and ? are text inside the form, not quit and help.
 	m = typeText(t, m, "q?")
 	m, cmd := press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	if cmd != nil {
 		t.Fatal("an empty command was submitted")
 	}
-	if m.form == nil || m.form.err != "schedule is required" {
-		t.Fatalf("form = %+v, want it open with the missing-schedule error", m.form)
+	if m.form == nil || m.form.err != "command is required" {
+		t.Fatalf("form = %+v, want it open with the missing-command error", m.form)
 	}
 	if got := m.form.value(fieldName); got != "q?" {
 		t.Fatalf("name = %q, want the typed text kept", got)
@@ -298,8 +301,9 @@ func TestNewJobFormWrapsFreeTextInsideItsField(t *testing.T) {
 			t.Errorf("line %d is %d cells, wider than the terminal", i, w)
 		}
 	}
-	plain := ansi.Strip(frame)
-	lines := strings.Split(plain, "\n")
+	// Read the form's own rendering: the screen behind it shows through at the edges, and
+	// what it shows (countdowns, times) depends on the clock and the time zone.
+	lines := strings.Split(ansi.Strip(m.form.view(m.width-8)), "\n")
 	// The command's rows run from its label to the schedule's; their words, in order, must
 	// be the whole command.
 	var words []string
@@ -323,7 +327,7 @@ func TestNewJobFormWrapsFreeTextInsideItsField(t *testing.T) {
 	for i, line := range lines {
 		if strings.Contains(line, "Cwd ") {
 			cwdRows++
-			if !strings.Contains(lines[i+1], "│") || strings.Contains(lines[i+1], "deep/") {
+			if i+1 < len(lines) && strings.Contains(lines[i+1], "deep/") {
 				t.Errorf("the cwd wrapped onto %q", lines[i+1])
 			}
 		}
