@@ -295,6 +295,50 @@ While a modal is open the underlying screen's bindings MUST be disabled with `ke
 which also drops them from the help bar, since `key.Binding.Enabled()` is false for them
 (`[BB key/key.go:103-108]`). `MouseMode` is the one exception (§6.2).
 
+### 2.5 Job form
+
+`n` on screen 1 composes a form over the screen, the way the modal does (§2.4), as wide as the terminal allows
+(two columns of margin a side). Fields, in tab order: **Name** (optional), **Kind** (`shell` | `agent`, a toggle
+switched with `space`, `←`/`→`, `h`/`l` only while it has focus), **Command** or **Prompt** (the label follows
+Kind), **Schedule**, **Cwd**.
+
+- Name and Command/Prompt are multi-line, soft-wrap, and grow with their text; they share the terminal rows the
+  rest of the form leaves (half each), and past that their text scrolls, so the form never runs off the screen.
+  Schedule and Cwd are one row and scroll. A line break is `shift+enter` or `ctrl+enter` (told apart from `enter`
+  through the kitty keyboard protocol Bubble Tea v2 requests), `alt+enter` (ESC CR, what a terminal without that
+  protocol is commonly set to send for `shift+enter`), or `ctrl+j`, the LF byte, which works in any terminal. `↑`/`↓` move between a multi-line field's rows, leaving it from its first and last row.
+- With Kind `agent` and an empty Prompt, the Name is sent as the prompt: the name is the text the user wrote
+  down. Only when both are empty is the job refused (`name or prompt is required`).
+- The job list flattens a multi-line name onto its one row.
+
+- The line under Schedule is `schedule.Resolve` applied as the user types: `→ once, <when> (in <d>)`,
+  `→ repeats; next <when> (in <d>)`, or the parse error. It is the same function `job add --schedule` uses, so a
+  relative instant is stored as the absolute one shown, and a past instant is refused before anything is written.
+- For `kind: shell`, Command starts pre-filled with a reminder that stays until clicked, titled with the job's
+  directory and showing `$HERDR_CRON_JOB_NAME` (`03-job-model.md`): `notify-send -t 0 … -- …` on Linux and
+  the BSDs (`--`, so a name that starts with `-` is not read as an option), an `osascript` `display alert` on
+  macOS, nothing on Windows. Name + Schedule + save is then a complete
+  reminder, so while the command is the untouched default, Name is required. Switching Kind to `agent` clears an
+  untouched default and switching back restores it; typed text is never replaced. `ctrl+u` clears a field.
+- Cwd starts as the Herdr pane that had focus when the TUI's pane opened: `focused_pane_cwd`, then
+  `workspace_cwd`, from `HERDR_PLUGIN_CONTEXT_JSON`. A plugin pane's own cwd is the plugin root (observed on Herdr
+  0.8.2), so it is never used; outside a plugin pane the process cwd is.
+- `enter` and `tab` move to the next field (`enter` saves on the last one), `shift+tab` to the previous;
+  `↓`/`↑` do too outside a multi-line field; `ctrl+s` saves from any field; `esc` and `ctrl+c` cancel. Every other
+  key is text, `q` and `?` included.
+- The write is `config.Apply(config.AddJobWithFreeID)` — the `job add` path — so there is still one YAML writer
+  (§1.2). The id is the name, or the command/prompt when there is no name, reduced to `[a-z0-9-]` and 40
+  characters (`job` when nothing survives); a taken id gets `-2`, `-3`, … chosen under the `jobs.yaml` lock.
+- On any error the form stays open with what was typed and the error above its buttons. Only an edit (a key press
+  or paste) dismisses the error; the inputs' cursor-blink messages reach the form too and MUST NOT.
+- Mouse events are ignored while the form is open, so a stray click cannot discard typed text.
+- `e` on screen 1 (the cursor's job) or 2 (the selected job) opens the same form on an existing job, titled
+  `Edit job <id>`, filled from the job as loaded. An agent prompt equal to the name shows as an empty Prompt, so
+  it follows a new name. Saving writes `config.Apply(config.UpdateJob)` — the `job update` path — with only the
+  fields that differ from what the form opened with; the id never changes, and every field the form does not
+  show (env, timeout, retry, timezone, …) stays as written. An untouched Schedule is not resolved again, so a
+  one-shot whose instant has passed can still be renamed; a changed one is validated like a new job's.
+
 ## 3. Message vocabulary
 
 `tea.Msg` is an alias for `uv.Event`, not a struct, and `tea.Cmd` is `func() tea.Msg` ([R] §1.1).
@@ -467,6 +511,8 @@ One `KeyMap` struct of `key.Binding` values built with
 | `RunNow` | `r` | `r run now` | 1, 2, 3 | click `row.<id>.run` / `btn.job.run` / `btn.rerun` |
 | `Cancel` | `x` | `x cancel run` | 1, 2, 3 | — (destructive; no button) |
 | `Delete` | `d` | `d delete` | 2 | click `btn.job.delete` |
+| `NewJob` | `n` | `n new job` | 1 | — (the form is keyboard-only, §2.5) |
+| `Edit` | `e` | `e edit` | 1, 2 | — (the form is keyboard-only, §2.5) |
 | `Sort` | `s` | `s sort: next run/id` | 1 | — |
 | `Copy` / `Follow` | `y` / `F` | `y copy · F follow` | 3 | click `btn.copy` / — |
 | `Filter` / `Reload` | `/` / `ctrl+r` | `/ filter · ctrl+r reload` | 1 / 1, 2, 3 | click the filter field / — |
@@ -663,6 +709,10 @@ including tmux with `set -g mouse off`.
   has pressed at least one key, the footer MUST append `mouse: no events (m to retry)` — a hint,
   never a mode change. The manifest entry MUST document the toggle key and the variable, because a
   user whose pane swallows mouse events has no clickable way to learn either (§6.2).
+
+**Opening the pane from a key.** Herdr keybindings name actions, not panes, so the manifest's `open` action runs
+`herdr-cron open-tui` (`05-cli.md` §3.4). Herdr records the pane that had focus in the new pane's
+`HERDR_PLUGIN_CONTEXT_JSON`, which is where the new-job form's default cwd comes from (§2.5).
 
 ## 10. Open points
 

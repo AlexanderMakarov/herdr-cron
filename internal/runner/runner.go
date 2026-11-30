@@ -171,7 +171,7 @@ func execute(ctx context.Context, job *model.Resolved, logFile io.Writer) (model
 	name, args := shellCommand(payload)
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = job.Cwd
-	cmd.Env = environ(job.Env)
+	cmd.Env = jobEnviron(job)
 	configureProcessGroup(cmd) // a timeout must kill the tree, not just the shell
 
 	tail := &tailBuffer{limit: excerptBytes}
@@ -231,6 +231,22 @@ func shellCommand(p model.ShellPayload) (string, []string) {
 	default:
 		return p.Shell, []string{"-c", p.Command}
 	}
+}
+
+// jobEnviron is the environment of a shell job: the daemon's own, then the job's identity,
+// then the job's env: — last, because os/exec keeps the last duplicate and an explicit env:
+// must win. The identity is passed as variables, never interpolated into the command, so
+// a name with quotes or `$` reaches the job as plain text.
+func jobEnviron(job *model.Resolved) []string {
+	name := job.Name
+	if name == "" {
+		name = job.ID
+	}
+	env := environ(map[string]string{"HERDR_CRON_JOB_ID": job.ID, "HERDR_CRON_JOB_NAME": name})
+	for k, v := range job.Env {
+		env = append(env, k+"="+v)
+	}
+	return env
 }
 
 func environ(extra map[string]string) []string {

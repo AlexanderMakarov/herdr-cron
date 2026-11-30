@@ -146,7 +146,7 @@ func newRoot(g *globals) *cobra.Command {
 
 	root.AddCommand(jobCmd(g), runCmd(g), validateCmd(g), runOnceCmd(g),
 		daemonCmd(g), statusCmd(g), reloadCmd(g),
-		schemaCmd(g), completionCmd(), installCLICmd(g), serviceCmd(g))
+		schemaCmd(g), completionCmd(), installCLICmd(g), serviceCmd(g), openTUICmd(g))
 	return root
 }
 

@@ -8,6 +8,7 @@ package tui
 import (
 	"fmt"
 	"image"
+	"os"
 	"time"
 
 	"charm.land/bubbles/v2/help"
@@ -15,6 +16,7 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/huketo/herdr-cron/internal/config"
 	"github.com/huketo/herdr-cron/internal/daemon"
 	"github.com/huketo/herdr-cron/internal/model"
 	"github.com/huketo/herdr-cron/internal/paths"
@@ -81,6 +83,7 @@ type Model struct {
 	focus    string // pane id holding keyboard focus
 	order    jobOrder
 	modal    *modal
+	form     *jobForm // the new-job form; composes over the job list like the modal
 	status   string
 	statusAt time.Time
 
@@ -196,6 +199,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 
+	case jobAddedMsg:
+		if m.form == nil {
+			return m, m.refresh()
+		}
+		m.form.saving = false
+		if msg.err != nil {
+			// Keep the form and what was typed; the error sits above the buttons.
+			m.form.err = msg.err.Error()
+			return m, nil
+		}
+		verb := " added to jobs.yaml"
+		if msg.updated {
+			verb = " updated in jobs.yaml"
+		}
+		m.form = nil
+		m.setStatus("✓ " + msg.id + verb)
+		return m, m.refresh()
+
 	case actionDoneMsg:
 		if msg.err != nil {
 			m.setStatus("✗ " + msg.what + ": " + msg.err.Error())
@@ -210,11 +231,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.KeyPressMsg:
 		return m, m.handleKey(msg)
 
+	case tea.PasteMsg:
+		if m.form != nil {
+			return m, m.form.forward(msg)
+		}
+		return m, nil
+
 	case tea.MouseMsg:
 		// Deliberately empty: mouse consequences arrive as LayerHitMsg, dispatched from
 		// View.OnMouse, and the two are not guaranteed to arrive adjacently because
 		// OnMouse's command is dispatched asynchronously (docs/spec/06-tui.md §3).
 		return m, nil
+	}
+	// Anything else (the text inputs' cursor blink, chiefly) belongs to the form.
+	if m.form != nil {
+		return m, m.form.forward(msg)
 	}
 	return m, nil
 }
@@ -227,6 +258,10 @@ func (m *Model) setStatus(s string) {
 // ---------------------------------------------------------------- keys
 
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	// The form takes every key, q and ? included, because they are text there.
+	if m.form != nil {
+		return m.keyForm(msg)
+	}
 	if m.modal != nil {
 		switch {
 		case key.Matches(msg, m.keys.Confirm):
@@ -412,6 +447,10 @@ func (m *Model) keyJobs(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, m.keys.Delete):
 		m.openDeleteModal(m.cursorJob())
 		return nil
+	case key.Matches(msg, m.keys.NewJob):
+		return m.openForm()
+	case key.Matches(msg, m.keys.Edit):
+		return m.openEditForm(m.cursorJob())
 	case key.Matches(msg, m.keys.Sort):
 		keep := m.cursorJob()
 		m.order = 1 - m.order
@@ -461,6 +500,8 @@ func (m *Model) keyDetail(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, m.keys.Delete):
 		m.openDeleteModal(m.selected)
 		return nil
+	case key.Matches(msg, m.keys.Edit):
+		return m.openEditForm(m.selected)
 	}
 	m.moveFocused(msg)
 	return nil
@@ -583,5 +624,78 @@ func (m *Model) openDeleteModal(id string) {
 		confirm: "delete",
 		danger:  true,
 		action:  func(mm *Model) tea.Cmd { return mm.deleteJob(id) },
+	}
+}
+
+// ---------------------------------------------------------------- job form
+
+func (m *Model) openForm() tea.Cmd {
+	m.form = newJobForm(defaultCwd(os.Getenv, os.Getwd))
+	return m.form.init()
+}
+
+// openEditForm opens the form on a job as it is now in jobs.yaml.
+func (m *Model) openEditForm(id string) tea.Cmd {
+	v, ok := m.snap.Job(id)
+	if !ok {
+		return nil
+	}
+	m.form = newEditForm(v.Job)
+	return m.form.init()
+}
+
+func (m *Model) keyForm(msg tea.KeyPressMsg) tea.Cmd {
+	if m.form.saving {
+		return nil
+	}
+	cmd, res := m.form.handleKey(msg)
+	switch res {
+	case formCancel:
+		m.form = nil
+		return nil
+	case formSubmit:
+		e, err := m.form.edit()
+		if err != nil {
+			m.form.err = err.Error()
+			return nil
+		}
+		m.form.saving = true
+		if m.form.editID != "" {
+			return m.updateJob(e)
+		}
+		return m.addJob(e)
+	}
+	return cmd
+}
+
+// addJob writes through config.AddJob, the code path of `herdr-cron job add`, so there is
+// no second YAML writer (docs/spec/06-tui.md §1.2). The daemon picks the change up from
+// its own watch on jobs.yaml.
+func (m *Model) addJob(e config.Edit) tea.Cmd {
+	roots := m.roots
+	return func() tea.Msg {
+		_, issues, err := config.Apply(roots.JobsFile(), config.AddJobWithFreeID(&e))
+		switch {
+		case err != nil:
+			return jobAddedMsg{id: e.ID, err: err}
+		case len(issues) > 0:
+			return jobAddedMsg{id: e.ID, err: fmt.Errorf("not written: %s", issues[0].String())}
+		}
+		return jobAddedMsg{id: e.ID}
+	}
+}
+
+// updateJob writes an edit through config.UpdateJob, the code path of `herdr-cron job update`.
+func (m *Model) updateJob(e config.Edit) tea.Cmd {
+	roots := m.roots
+	return func() tea.Msg {
+		_, issues, err := config.Apply(roots.JobsFile(), config.UpdateJob(e))
+		switch {
+		case err != nil:
+			return jobAddedMsg{id: e.ID, updated: true, err: err}
+		case len(issues) > 0:
+			return jobAddedMsg{id: e.ID, updated: true, err: fmt.Errorf("not written: %s", issues[0].String())}
+		}
+		return jobAddedMsg{id: e.ID, updated: true}
 	}
 }

@@ -169,6 +169,21 @@ func jobsNode(root *yaml.Node) (*yaml.Node, error) {
 	return val, nil
 }
 
+// AddJobWithFreeID is AddJob for a caller that derives the id from free text, as the TUI's
+// new-job form does. When e.ID is taken it appends -2, -3, …, and it chooses under the
+// jobs.yaml lock that Apply holds, so a concurrent `job add` cannot take the same id between
+// the choice and the write. e.ID is left holding the id that was written.
+func AddJobWithFreeID(e *Edit) func(*yaml.Node) error {
+	base := e.ID
+	return func(jobs *yaml.Node) error {
+		e.ID = base
+		for n := 2; findJob(jobs, e.ID) != nil; n++ {
+			e.ID = fmt.Sprintf("%s-%d", base, n)
+		}
+		return AddJob(*e)(jobs)
+	}
+}
+
 // AddJob appends a new job. It fails if the id is taken.
 func AddJob(e Edit) func(*yaml.Node) error {
 	return func(jobs *yaml.Node) error {
@@ -180,6 +195,9 @@ func AddJob(e Edit) func(*yaml.Node) error {
 		if err := applyEdit(node, e); err != nil {
 			return err
 		}
+		// A fresh file starts as `jobs: []`, and yaml.v3 keeps that flow style when the
+		// sequence grows, which would write every job on one line of a file people edit.
+		jobs.Style &^= yaml.FlowStyle
 		jobs.Content = append(jobs.Content, node)
 		return nil
 	}

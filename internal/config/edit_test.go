@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +141,44 @@ func TestSwitchingKindDropsTheOtherPayload(t *testing.T) {
 	j, _ := loaded.Job("nightly-deps")
 	if j.Kind != "agent" {
 		t.Errorf("kind = %q, want agent", j.Kind)
+	}
+}
+
+// The first job written to a fresh jobs.yaml must not leave the whole file on one line:
+// the seed document is `jobs: []`, and yaml.v3 would keep its flow style.
+func TestAddJobToAFreshFileWritesBlockStyle(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jobs.yaml")
+	cmd, cwd := "true", t.TempDir()
+	expr := "30m"
+	for _, id := range []string{"first", "second"} {
+		_, issues, err := Apply(path, AddJob(Edit{ID: id, Command: &cmd, Cwd: &cwd, Schedule: &expr}))
+		if err != nil || len(issues) > 0 {
+			t.Fatalf("add %s: %v %v", id, err, issues)
+		}
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(b)
+	if strings.Contains(text, "jobs: [") || !strings.Contains(text, "\n  - id: first\n") ||
+		!strings.Contains(text, "\n  - id: second\n") {
+		t.Fatalf("jobs.yaml is not block style:\n%s", text)
+	}
+}
+
+func TestAddJobWithFreeIDSuffixesATakenID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jobs.yaml")
+	cmd, cwd, expr := "true", t.TempDir(), "30m"
+	var got []string
+	for range 3 {
+		e := Edit{ID: "backup", Command: &cmd, Cwd: &cwd, Schedule: &expr}
+		if _, issues, err := Apply(path, AddJobWithFreeID(&e)); err != nil || len(issues) > 0 {
+			t.Fatalf("add: %v %v", err, issues)
+		}
+		got = append(got, e.ID)
+	}
+	if strings.Join(got, ",") != "backup,backup-2,backup-3" {
+		t.Fatalf("ids = %v, want backup, backup-2, backup-3", got)
 	}
 }
