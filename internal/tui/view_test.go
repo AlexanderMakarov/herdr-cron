@@ -146,11 +146,12 @@ func TestHitRegionsOnTheJobList(t *testing.T) {
 	}{
 		{"header", 4, 0, "pane.header"},
 		{"mouse badge", 103, 0, "hdr.mouse"},
-		// Rows are sorted by id, so build-smoke is first.
+		// build-smoke (every 30m) is first by id and by next run alike.
 		{"first row", 20, 1 + 2, "row.build-smoke"},
 		{"first row toggle glyph", 2, 1 + 2, "row.build-smoke.toggle"},
 		{"first row run affordance", listW - 3, 1 + 2, "row.build-smoke.run"},
-		{"second row", 20, 1 + 3, "row.daily-report"},
+		// The second row by next run depends on the time of day, so it is read back.
+		{"second row", 20, 1 + 3, "row." + m.snap.Jobs[1].Job.ID},
 		{"detail pane", listW + 5, 6, "pane.detail"},
 		{"help footer", 4, 31, "pane.help"},
 	}

@@ -81,6 +81,7 @@ type Model struct {
 
 	follow   bool   // screen 3 keeps the output pane pinned to the tail
 	focus    string // pane id holding keyboard focus
+	order    jobOrder
 	modal    *modal
 	form     *jobForm // the new-job form; composes over the job list like the modal
 	status   string
@@ -122,6 +123,7 @@ func New(roots paths.Roots) *Model {
 
 	m.width, m.height = 80, 24
 	m.snap = Load(roots)
+	sortJobs(m.snap.Jobs, m.order)
 	m.setFocus("pane.jobs")
 	m.layout()
 	return m
@@ -182,8 +184,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(cmds...)
 
 	case snapshotMsg:
+		keep := m.cursorJob()
 		m.snap = Snapshot(msg)
-		m.syncJobs()
+		m.reorder(keep)
 		if m.selected != "" {
 			return m, m.loadRuns(m.selected)
 		}
@@ -448,9 +451,31 @@ func (m *Model) keyJobs(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openForm()
 	case key.Matches(msg, m.keys.Edit):
 		return m.openEditForm(m.cursorJob())
+	case key.Matches(msg, m.keys.Sort):
+		keep := m.cursorJob()
+		m.order = 1 - m.order
+		m.layout() // the header marks the sort column
+		m.reorder(keep)
+		m.setStatus("sorted by " + map[jobOrder]string{orderNextRun: "next run", orderID: "id"}[m.order])
+		return nil
 	}
 	m.moveFocused(msg)
 	return nil
+}
+
+// reorder sorts the snapshot's jobs and keeps the cursor on the job it was on. The cursor
+// is a row index, and next-run order moves rows as time passes — a job that just fired
+// drops down — so without this a refresh would silently select another job.
+func (m *Model) reorder(keep string) {
+	sortJobs(m.snap.Jobs, m.order)
+	m.syncJobs()
+	for i, v := range m.snap.Jobs {
+		if v.Job.ID == keep {
+			m.jobs.SetCursor(i)
+			m.syncJobs()
+			break
+		}
+	}
 }
 
 func (m *Model) keyDetail(msg tea.KeyPressMsg) tea.Cmd {
