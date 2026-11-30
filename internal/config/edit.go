@@ -37,6 +37,7 @@ type Edit struct {
 	AgentKind  *string
 	Session    *string
 	NoOpMarker *string
+	Pane       *string // "" removes the key: the job starts a new agent again
 
 	MaxAttempts   *int
 	MaxRunsPerDay *int
@@ -276,8 +277,25 @@ func applyEdit(node *yaml.Node, e Edit) error {
 		agent := mapEnsure(node, "agent")
 		setScalar(agent, "prompt", *e.Prompt)
 		setIfString(agent, "agent_kind", e.AgentKind)
-		setIfString(agent, "session", e.Session)
 		setIfString(agent, "no_op_marker", e.NoOpMarker)
+	}
+	if e.Pane != nil {
+		switch pane, agent := strings.TrimSpace(*e.Pane), mapGet(node, "agent"); {
+		case pane != "":
+			setScalar(mapEnsure(node, "agent"), "pane", pane)
+		case agent != nil: // a shell job has no agent map to clear, and must not get one
+			mapDelete(agent, "pane")
+			// A pane job's session is the pane's, usually the human's own. Kept, it would
+			// put the new agents this job now starts there instead of herdr-cron's session.
+			if e.Session == nil {
+				mapDelete(agent, "session")
+			}
+		}
+	}
+	// Session applies to any agent job, not only when the prompt changes: moving a job to a
+	// pane in a named session changes the session and not the prompt.
+	if agent := mapGet(node, "agent"); agent != nil && e.Session != nil {
+		setScalar(agent, "session", *e.Session)
 	}
 
 	setIfString(node, "cwd", e.Cwd)

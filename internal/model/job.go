@@ -173,7 +173,9 @@ type ShellSpec struct {
 // documented cause of an unattended agent stalling on a question. Capture is "transcript" or
 // "none"; NoOpMarker, when the final assistant text equals it exactly, turns success into
 // no_op; Session is a Herdr session name or "current"; Worktree is "false" or a branch to
-// create/reuse; WaitTimeout defaults to the job's timeout.
+// create/reuse; WaitTimeout defaults to the job's timeout. Pane, when set, is the Herdr pane
+// of an agent that is already running, and the prompt is typed there instead of into a new
+// agent (docs/spec/07-herdr-integration.md §3.2).
 type AgentSpec struct {
 	AgentKind   string    `yaml:"agent_kind"`
 	Prompt      string    `yaml:"prompt"`
@@ -182,6 +184,7 @@ type AgentSpec struct {
 	Session     string    `yaml:"session"`
 	Worktree    string    `yaml:"worktree"`
 	WaitTimeout *Duration `yaml:"wait_timeout"`
+	Pane        string    `yaml:"pane"`
 }
 
 // Retry is the retry policy. MaxAttempts counts total attempts and defaults to 1 — no retry —
@@ -316,6 +319,7 @@ type AgentPayload struct {
 	Session        string `json:"session"`
 	Worktree       string `json:"worktree,omitempty"`
 	WaitTimeoutSec int64  `json:"waitTimeoutSec"`
+	Pane           string `json:"pane,omitempty"`
 }
 
 // Status is a run's outcome (docs/spec/03-job-model.md §6).

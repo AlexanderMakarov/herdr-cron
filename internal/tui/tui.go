@@ -631,6 +631,7 @@ func (m *Model) openDeleteModal(id string) {
 
 func (m *Model) openForm() tea.Cmd {
 	m.form = newJobForm(defaultCwd(os.Getenv, os.Getwd))
+	m.form.pane, m.form.session = originPane(os.Getenv), os.Getenv("HERDR_SESSION")
 	return m.form.init()
 }
 
@@ -641,6 +642,9 @@ func (m *Model) openEditForm(id string) tea.Cmd {
 		return nil
 	}
 	m.form = newEditForm(v.Job)
+	if m.form.pane == "" { // a job not yet on a pane can be moved to the one the TUI came from
+		m.form.pane, m.form.session = originPane(os.Getenv), os.Getenv("HERDR_SESSION")
+	}
 	return m.form.init()
 }
 

@@ -171,7 +171,7 @@ herdr-cron job add    --id ID --schedule EXPR (--command CMD | --prompt TEXT)
                       [--name N] [--description D] [--cwd PATH] [--env K=V]... [--tag T]...
                       [--timeout DUR] [--timezone TZ] [--catchup off|latest|all]
                       [--concurrency skip|queue|cancel_previous|allow]
-                      [--agent-kind KIND] [--session NAME] [--no-op-marker TEXT]
+                      [--agent-kind KIND] [--session NAME] [--no-op-marker TEXT] [--pane ID]
                       [--max-attempts N] [--max-runs-per-day N] [--paused] [--dry-run]
 herdr-cron job update <job-id> [same flags as add]
 herdr-cron job rm     <job-id> [--yes] [--purge]

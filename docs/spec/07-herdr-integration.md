@@ -302,6 +302,37 @@ correlation.
 
 ---
 
+### 3.2 Prompting an agent in an existing pane
+
+A job with `agent.pane` sends its prompt to an agent a human already has open, so the result lands where they
+are looking. A new agent in herdr-cron's own session (§2.1) is invisible unless they switch to that session.
+The sequence replaces steps 1–10:
+
+1. **Probe, never start.** `herdr status --json` for the job's `session` (default `current`). A server that is
+   not running → `failure` / `herdr_unavailable`. A fresh server would not have the pane anyway, and nobody
+   would see it.
+2. **Find the agent.** `herdr agent get <pane>` (a pane id is a valid agent target). `agent_not_found`, which
+   means the pane was closed or its agent exited → `failure` / `agent_vanished`. herdr-cron never types into a
+   pane that is not running an agent: there it would be a shell command. The agent's `cwd` or `foreground_cwd` MUST
+   equal the job's `cwd`; otherwise → `failure` / `pane_lost`, and nothing is sent. Herdr hands a closed pane's
+   id to a new pane after a server restart (measured on 0.9.5: `w2:p1` closed, server restarted, the next
+   workspace was `w2:p1` again), so the id alone may name another project's agent.
+3. **Deliver.** `herdr agent prompt <pane> <prompt> --wait --until working --timeout 30000`. The prompt is
+   sent as written: no preamble (`03-job-model.md` §3.3). Waiting for `working` proves delivery, not
+   completion. The human's turn with their agent may go on as long as they like, and its transcript is
+   theirs, not the run's. The errors map as for step 7: `agent_blocked` → `blocked` (nothing was sent),
+   `agent_prompt_stalled` → `failure`, and so on.
+4. **Record.** `success`, with the excerpt `prompt delivered to <agent> in pane <pane>`. When the agent was
+   already `working`, the excerpt adds that the prompt waits behind its current turn. The run records
+   `herdr.session` and `herdr.paneId`. Nothing is created, so nothing is cleaned up. The pane is never closed,
+   whatever the outcome.
+
+Pane ids are stable while the pane lives, but only within their session: `current` resolves in the daemon
+(its `HERDR_SESSION`, else the default session), so a pane in a named session needs that `session` written. A
+job made in the TUI targets the pane the TUI was opened from and writes the TUI's `HERDR_SESSION` when there
+is one (`06-tui.md` §2.5). Clearing `pane` on update also drops `session`, so the job's new agents go back to
+herdr-cron's own session.
+
 ## 4. Outcome classification
 
 Herdr signals mapped to the run statuses of [`03-job-model.md`](03-job-model.md) §6. Normative and total: any signal

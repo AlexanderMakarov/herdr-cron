@@ -166,3 +166,25 @@ jobs:
 		t.Fatal("kind: agent with a shell payload must be rejected")
 	}
 }
+
+// A pane id is only recognisable through the job's cwd: Herdr hands a closed pane's id to
+// a new pane after a restart (docs/spec/07-herdr-integration.md §3.2).
+func TestPaneJobRequiresCwd(t *testing.T) {
+	const paneJob = `version: 1
+jobs:
+  - id: ask
+    schedule:
+      cron: "0 9 * * *"
+    kind: agent
+    agent:
+      prompt: draft the PR comment
+      pane: w1:p2
+`
+	if _, errs := Load(write(t, paneJob)); len(errs) == 0 {
+		t.Fatal("expected a pane job without cwd to be rejected")
+	}
+	cwd := t.TempDir()
+	if _, errs := Load(write(t, paneJob+"    cwd: "+cwd+"\n")); len(errs) != 0 {
+		t.Fatalf("a pane job with cwd was rejected: %v", errs)
+	}
+}

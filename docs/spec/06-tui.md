@@ -298,8 +298,8 @@ which also drops them from the help bar, since `key.Binding.Enabled()` is false 
 ### 2.5 Job form
 
 `n` on screen 1 composes a form over the screen, the way the modal does (§2.4), as wide as the terminal allows
-(two columns of margin a side). Fields, in tab order: **Name** (optional), **Kind** (`shell` | `agent`, a toggle
-switched with `space`, `←`/`→`, `h`/`l` only while it has focus), **Command** or **Prompt** (the label follows
+(two columns of margin a side). Fields, in tab order: **Name** (optional), **Kind** (`shell` | `pane <id>` | `new
+agent`, a toggle switched with `space`/`→`/`l` forward and `←`/`h` back, only while it has focus), **Command** or **Prompt** (the label follows
 Kind), **Schedule**, **Cwd**.
 
 - Name and Command/Prompt are multi-line, soft-wrap, and grow with their text; they share the terminal rows the
@@ -310,6 +310,11 @@ Kind), **Schedule**, **Cwd**.
 - With Kind `agent` and an empty Prompt, the Name is sent as the prompt: the name is the text the user wrote
   down. Only when both are empty is the job refused (`name or prompt is required`).
 - The job list flattens a multi-line name onto its one row.
+- `pane <id>` is offered when the TUI was opened from a Herdr pane (`focused_pane_id` in
+  `HERDR_PLUGIN_CONTEXT_JSON`), or when the edited job already has one. It writes an agent job with
+  `agent.pane` (`03-job-model.md` §3.2), so the prompt goes to the agent in that pane, which the user can see.
+  `session` is written only when `HERDR_SESSION` names one. `new agent` starts an agent in herdr-cron's own
+  session, as `job add --prompt` does.
 
 - The line under Schedule is `schedule.Resolve` applied as the user types: `→ once, <when> (in <d>)`,
   `→ repeats; next <when> (in <d>)`, or the parse error. It is the same function `job add --schedule` uses, so a
