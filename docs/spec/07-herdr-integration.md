@@ -679,6 +679,15 @@ description = "Symlink the plugin binary into a PATH directory so agents can cal
 contexts = ["global"]
 command = ["bin/herdr-cron", "install-cli"]
 
+# A keybinding can only name an action, so this is how a key opens the TUI pane. Herdr hands the pane
+# HERDR_PLUGIN_CONTEXT_JSON naming the pane that had focus, which seeds the new-job form's cwd
+# (docs/spec/06-tui.md §2.5, docs/spec/05-cli.md §3.4).
+[[actions]]
+id = "open"
+title = "herdr-cron: open the TUI"
+contexts = ["pane", "workspace"]
+command = ["bin/herdr-cron", "open-tui"]
+
 # The mouse-driven TUI (docs/spec/06-tui.md). A pane command's cwd is the PANE's cwd, not the plugin root,
 # so the binary is invoked by absolute path under $HERDR_PLUGIN_ROOT — relative "bin/herdr-cron" fails
 # here even though it works in [[actions]] — and pane commands get no PATHEXT resolution on Windows.

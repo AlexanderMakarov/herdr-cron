@@ -196,7 +196,7 @@ func (m *Model) syncJobs() {
 		}
 		rows = append(rows, []cellText{
 			enabledCell(v),
-			text(orID(v.Job.Name, v.Job.ID)),
+			text(oneLine(orID(v.Job.Name, v.Job.ID))),
 			text(v.ScheduleText()),
 			next,
 			statusCell(v.Last),
@@ -405,6 +405,9 @@ func (m *Model) renderScreen() string {
 	}
 	if m.modal != nil {
 		screen, rects = m.renderModal(screen, rects)
+	}
+	if m.form != nil {
+		screen, rects = m.renderForm(screen, rects)
 	}
 	m.hits = rects
 	return screen
@@ -670,6 +673,28 @@ func (m *Model) renderModal(screen string, rects []hitRect) (string, []hitRect) 
 	return composed, rects
 }
 
+// renderForm composites the new-job form over the screen, the same way as renderModal.
+// The scrim rectangle swallows clicks outside the box.
+func (m *Model) renderForm(screen string, rects []hitRect) (string, []hitRect) {
+	// As wide as the terminal allows: the free-text fields wrap, so width is what keeps a
+	// command or a prompt short in rows.
+	w := maxInt(30, m.width-4)
+	rendered := styleFocused.Width(w).Padding(0, 1).Render(m.form.view(w-4, m.height))
+
+	x := maxInt(0, (m.width-lipgloss.Width(rendered))/2)
+	y := maxInt(0, (m.height-lipgloss.Height(rendered))/2)
+	composed := lipgloss.NewCompositor(
+		lipgloss.NewLayer(screen),
+		lipgloss.NewLayer(rendered).X(x).Y(y).Z(100),
+	).Render()
+
+	rects = append(rects,
+		hit("form.scrim", 0, 0, m.width, m.height, 50),
+		hit("form.box", x, y, lipgloss.Width(rendered), lipgloss.Height(rendered), 100),
+	)
+	return composed, rects
+}
+
 func (m *Model) renderHeader() string {
 	left := styleHeader.Render(" herdr-cron ") + " " + daemonBadge(m.snap.Daemon)
 	if m.snap.ConfigError != "" {
@@ -710,6 +735,10 @@ func pauseLabel(v JobView) string {
 // ---------------------------------------------------------------- hit dispatch
 
 func (m *Model) handleHit(msg LayerHitMsg) tea.Cmd {
+	// The form is keyboard-only: a stray click must not throw away what was typed.
+	if m.form != nil {
+		return nil
+	}
 	if m.modal != nil {
 		switch msg.ID {
 		case "modal.confirm":
@@ -902,6 +931,9 @@ func truncate(s string, w int) string {
 	}
 	return string(out)
 }
+
+// oneLine flattens text for a one-row cell: a job name may hold line breaks.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func orID(name, id string) string {
 	if name != "" {

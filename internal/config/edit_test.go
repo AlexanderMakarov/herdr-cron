@@ -166,3 +166,19 @@ func TestAddJobToAFreshFileWritesBlockStyle(t *testing.T) {
 		t.Fatalf("jobs.yaml is not block style:\n%s", text)
 	}
 }
+
+func TestAddJobWithFreeIDSuffixesATakenID(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "jobs.yaml")
+	cmd, cwd, expr := "true", t.TempDir(), "30m"
+	var got []string
+	for range 3 {
+		e := Edit{ID: "backup", Command: &cmd, Cwd: &cwd, Schedule: &expr}
+		if _, issues, err := Apply(path, AddJobWithFreeID(&e)); err != nil || len(issues) > 0 {
+			t.Fatalf("add: %v %v", err, issues)
+		}
+		got = append(got, e.ID)
+	}
+	if strings.Join(got, ",") != "backup,backup-2,backup-3" {
+		t.Fatalf("ids = %v, want backup, backup-2, backup-3", got)
+	}
+}

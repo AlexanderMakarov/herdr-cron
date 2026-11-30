@@ -319,29 +319,14 @@ func jobAddCmd(g *globals, update bool) *cobra.Command {
 				return failure(id, "usage", err.Error(), ExitUsage, nil)
 			}
 			if scheduleExpr != "" {
-				now := time.Now()
-				spec, form, err := schedule.ParseExpr(scheduleExpr, now, loc)
+				// Shared with the TUI's new-job form: relative instants become absolute,
+				// past one-shots are refused. A bad cron field is left to config.Apply,
+				// which reports it as config_invalid.
+				r, err := schedule.Resolve(scheduleExpr, time.Now(), loc)
 				if err != nil {
 					return failure(id, "usage", err.Error(), ExitUsage, nil)
 				}
-				if form == schedule.FormAt {
-					at, err := time.Parse(time.RFC3339, spec.At)
-					if err != nil {
-						return failure(id, "usage", err.Error(), ExitUsage, nil)
-					}
-					// A one-shot in the past is refused rather than written: it has no
-					// Occurrence left to fire, so it would sit in jobs.yaml as a job that
-					// never runs and never explains itself.
-					if !at.After(now) {
-						msg := fmt.Sprintf(
-							"scheduled instant %q has already passed (now %s); for a relative instant, use --schedule \"+2h\"",
-							spec.At, now.In(loc).Format(time.RFC3339))
-						return failure(id, "usage", msg, ExitUsage, nil)
-					}
-					// Store the instant, never the relative text: jobs.yaml is re-read on
-					// every reload, so a stored "+2h" would re-anchor and never arrive.
-					scheduleExpr = spec.At
-				}
+				scheduleExpr = r.Stored
 			}
 
 			bind := func(flag string, dst **string, src *string) {

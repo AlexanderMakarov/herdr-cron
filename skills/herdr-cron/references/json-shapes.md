@@ -24,6 +24,7 @@ names the payload. `-o json` is the default.
 | `schema` | `schema` | `commands[]` |
 | `service …` | `service` | `driver`, `installed`, `entries[]` |
 | `install-cli` | `install_cli` | `path`, `linked` |
+| `open-tui` | `tui_opened` | `placement`, `direction` (split only) |
 
 ## A resolved job
 
@@ -118,6 +119,7 @@ Stable. Branch on these, never on `message`.
 | `daemon_unreachable` | No live daemon claimed the request; use `run-once` |
 | `daemon_already_running` | `daemon` started while the lock is held |
 | `herdr_unavailable` | No `herdr` binary, or no reachable server |
+| `herdr_error` | Herdr was reached but refused the request (`open-tui`); the message carries Herdr's own code |
 | `agent_blocked` | The agent stopped at an approval or question UI (exit 3) |
 | `cwd_missing` | The job's `cwd` does not exist |
 | `limit_exceeded` | A run was refused by `limits` |

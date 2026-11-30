@@ -344,6 +344,7 @@ Every command accepts these:
 | `herdr-cron job rm` | Remove a job from `jobs.yaml` | `--yes`, `--purge` |
 | `herdr-cron job run` | Ask the daemon to run a job now | `--wait` |
 | `herdr-cron job update` | Change fields of an existing job | every flag `job add` takes, except the identifier |
+| `herdr-cron open-tui` | Open the TUI as a Herdr pane split to the right of the focused pane; backs the plugin's `open` action | `--placement`, `--direction` |
 | `herdr-cron reload` | Ask the daemon to re-read `jobs.yaml` | — |
 | `herdr-cron run` | Inspect run history | (group) |
 | `herdr-cron run get` | Show one run record | — |
@@ -367,6 +368,16 @@ Bare `herdr-cron` on a TTY opens the human surface — three screens and a modal
 - **Job list.** One row per job: a status glyph (`●` enabled, `○` disabled by you, `⊘` disabled by the circuit breaker), name, schedule, a countdown to the next run, and the last outcome. Click a row to select it; click it again within 400 ms to open it. Click the glyph to pause or resume — that writes the override file, and `jobs.yaml` is byte-identical afterwards. Click the trailing `▶` to run the job now. The wheel scrolls.
 - **Job detail.** One read supplies the resolved job, its next five fire times, and its ten most recent runs, so opening a job costs one round trip rather than four. Buttons run, pause, and delete; delete opens a confirm modal with an opt-in purge checkbox and never deletes on the first click.
 - **Run history and output.** Runs with duration, status, trigger and exit code beside the captured log. `[copy]` puts the output on the system clipboard, which is the designed answer to mouse reporting killing native terminal selection.
+- **New job.** `n` on the job list opens a form: name, kind (`shell` or `agent`, switched with space), command or prompt, schedule, and cwd. For a shell job the command starts as a desktop reminder that stays until clicked and shows the job's name (`notify-send -t 0 … "$HERDR_CRON_JOB_NAME"` on Linux, an `osascript` alert on macOS), so a reminder is just a name and a schedule; `ctrl+u` clears it to type your own command. Shell jobs receive `HERDR_CRON_JOB_ID` and `HERDR_CRON_JOB_NAME` in their environment. The line under the schedule says what it means before anything is written — `→ once, Mon 30 Nov 11:48 (in 2h)` — or why it is invalid. The cwd starts as the Herdr pane that had focus when the TUI pane opened (from `HERDR_PLUGIN_CONTEXT_JSON`), or the shell's own cwd outside a plugin pane. The form is as wide as the terminal; name and command/prompt are multi-line and grow with their text (sharing the terminal's height), so the whole text is visible. `enter` or `tab` moves to the next field (`enter` saves on the last one); a line break is `shift+enter`, `ctrl+enter`, `alt+enter` (ESC CR, which many terminals are set to send for `shift+enter`), or `ctrl+j` in any terminal; `ctrl+s` saves from anywhere, `esc` cancels. For an agent job, an empty prompt means the name is sent as the prompt. The write goes through the same code path as `herdr-cron job add`, and on an error the form stays open with what was typed. The job id comes from the name, or from the command when there is no name; a taken id gets `-2`, `-3`, ….
+- **Open it with a key.** Herdr keybindings name actions, so the plugin's `open` action runs `herdr-cron open-tui`:
+
+  ```toml
+  [[keys.command]]
+  key = "prefix+shift+c"
+  type = "plugin_action"
+  command = "huketo.herdr-cron.open"
+  ```
+
 - **`m` toggles the mouse.** Turning reporting off restores your terminal's own selection and copy, and it is the fallback when a multiplexer swallows the events. The key binding is mandatory rather than a nicety: once mouse reporting is off the on-screen badge cannot be clicked, so the help bar advertises `m` at all times.
 - **Keyboard.** `tab` moves focus between the two panes of a screen, and the highlighted border is the pane the keys reach: `↑/↓` move a row or a line, `pgup/pgdn` a page, `home/end` the ends. A pane holding more than it shows says so on its last row — `▲ 42% ▼` for text, `▲ 3-14/40 ▼` for a list — so a pane with something below the fold is never mistaken for a finished one.
 

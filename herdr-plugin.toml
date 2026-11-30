@@ -69,6 +69,21 @@ description = "Ask the running daemon to re-read the job definitions."
 contexts = ["global"]
 command = ["bin/herdr-cron", "reload"]
 
+# Keybindings can only name actions, so this action is how a key opens the TUI pane.
+# Herdr hands the pane HERDR_PLUGIN_CONTEXT_JSON naming the pane that had focus, and
+# the TUI's new-job form (`n`) starts in that pane's cwd. Bind it with:
+#
+#   [[keys.command]]
+#   key = "prefix+shift+c"
+#   type = "plugin_action"
+#   command = "huketo.herdr-cron.open"
+[[actions]]
+id = "open"
+title = "herdr-cron: open the TUI"
+description = "Open the herdr-cron TUI beside the focused pane; `n` there adds a job in that pane's cwd."
+contexts = ["pane", "workspace"]
+command = ["bin/herdr-cron", "open-tui"]
+
 # The TUI as a Herdr pane surface. The command goes through `sh -c` with an
 # absolute path because a pane's cwd is the workspace under work, not the plugin
 # root, and the binary is not assumed to be on PATH — the shape herdr-reviewr
