@@ -110,7 +110,7 @@ jobs:
 | `shell` | object | — | REQUIRED when `kind: shell`. See §3.1. |
 | `agent` | object | — | REQUIRED when `kind: agent`. See §3.2. |
 | `cwd` | path | daemon's cwd | `~` and `$VAR` are expanded at load time. MUST be absolute after expansion. MUST exist at run time or the run fails immediately with `cwd_missing`. |
-| `env` | map[string]string | `{}` | Merged over the daemon's environment. Values are used verbatim; no shell expansion. |
+| `env` | map[string]string | `{}` | Merged over the daemon's environment. Values are used verbatim; no shell expansion. A `kind: shell` job also receives `HERDR_CRON_JOB_ID` and `HERDR_CRON_JOB_NAME` (the name, or the id when there is none), set before `env`, so `env` can override them. |
 | `timeout` | duration | `30m` | `0` means inherit the default; `-1` means never. A run exceeding it is killed and recorded `timeout`. |
 | `concurrency` | enum | `skip` | `skip` \| `queue` \| `cancel_previous` \| `allow`. See §4.3. |
 | `retry` | object | `{max_attempts: 1}` | See §4.4. |

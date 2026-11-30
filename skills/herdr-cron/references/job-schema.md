@@ -52,7 +52,7 @@ jobs:
       wait_timeout: 45m
 
     cwd: ~/src/herdr            # expanded, must be absolute
-    env:
+    env:                        # shell jobs also get HERDR_CRON_JOB_ID, HERDR_CRON_JOB_NAME
       GIT_AUTHOR_NAME: herdr-cron
     timeout: 45m                # 0 inherits the default, -1 means never
 
