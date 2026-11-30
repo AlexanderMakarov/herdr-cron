@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -76,8 +77,9 @@ func TestNewJobFormWritesAShellJobInTheOriginPaneCwd(t *testing.T) {
 	}
 
 	m = typeText(t, m, "Try caching")
-	m, _ = press(t, m, keyTab) // → kind, left at shell
-	m, _ = press(t, m, keyTab) // → command
+	m, _ = press(t, m, keyTab)                                       // → kind, left at shell
+	m, _ = press(t, m, keyTab)                                       // → command, pre-filled
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}) // clear the reminder
 	m = typeText(t, m, "echo hi")
 	m, _ = press(t, m, keyTab) // → schedule
 	m = typeText(t, m, "+2h")
@@ -144,8 +146,8 @@ func TestNewJobFormKeepsWhatWasTypedOnError(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("an empty command was submitted")
 	}
-	if m.form == nil || m.form.err != "command is required" {
-		t.Fatalf("form = %+v, want it open with the missing-command error", m.form)
+	if m.form == nil || m.form.err != "schedule is required" {
+		t.Fatalf("form = %+v, want it open with the missing-schedule error", m.form)
 	}
 	if got := m.form.value(fieldName); got != "q?" {
 		t.Fatalf("name = %q, want the typed text kept", got)
@@ -196,6 +198,90 @@ func TestNewJobFormSuffixesATakenID(t *testing.T) {
 	if !strings.Contains(m.status, "build-smoke-2") {
 		t.Errorf("status = %q, want it to name build-smoke-2", m.status)
 	}
+}
+
+// The everyday case: a reminder is a name and a schedule. The pre-filled command shows the
+// name through $HERDR_CRON_JOB_NAME, so nothing else is typed.
+func TestNewJobFormDefaultsToAReminder(t *testing.T) {
+	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{"focused_pane_cwd":"`+t.TempDir()+`"}`)
+	m := newSized(t, 110, 32)
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	reminder := defaultReminder(runtime.GOOS)
+	if got := m.form.value(fieldBody); got != reminder {
+		t.Fatalf("command = %q, want the default reminder", got)
+	}
+
+	// With the reminder untouched the name is its text, so it is required.
+	m.form.inputs[fieldSchedule].SetValue("+1h")
+	m, cmd := press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if cmd != nil || !strings.HasPrefix(m.form.err, "name is required") {
+		t.Fatalf("saved a reminder with no text: err %q", m.form.err)
+	}
+
+	m.form.inputs[fieldName].SetValue("Review the cache PR")
+	m, cmd = press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	m = submit(t, m, cmd)
+	j := loadJob(t, m, "review-the-cache-pr")
+	if p, ok := j.Payload.(model.ShellPayload); !ok || p.Command != reminder {
+		t.Errorf("payload = %#v, want the default reminder", j.Payload)
+	}
+}
+
+// The reminder is a shell command: it leaves with the shell kind and comes back with it,
+// but text the user typed is never discarded.
+func TestNewJobFormKindToggleKeepsTypedText(t *testing.T) {
+	f := newJobForm("/tmp")
+	f.reminder = "notify"
+	f.inputs[fieldBody].SetValue("notify")
+
+	f.toggleKind()
+	if !f.agent || f.value(fieldBody) != "" {
+		t.Fatalf("to agent: body %q, want the reminder cleared", f.value(fieldBody))
+	}
+	f.toggleKind()
+	if f.agent || f.value(fieldBody) != "notify" {
+		t.Fatalf("back to shell: body %q, want the reminder restored", f.value(fieldBody))
+	}
+
+	f.inputs[fieldBody].SetValue("make test")
+	f.toggleKind()
+	f.toggleKind()
+	if f.value(fieldBody) != "make test" {
+		t.Fatalf("typed text was replaced: %q", f.value(fieldBody))
+	}
+}
+
+func TestDefaultReminderUsesTheEnvironmentNotInterpolation(t *testing.T) {
+	for _, goos := range []string{"linux", "freebsd", "darwin"} {
+		r := defaultReminder(goos)
+		if !strings.Contains(r, `"$HERDR_CRON_JOB_NAME"`) {
+			t.Errorf("%s: %q does not read the name from the environment", goos, r)
+		}
+	}
+	if !strings.Contains(defaultReminder("linux"), "-t 0") {
+		t.Error("the Linux reminder expires; it must stay until clicked")
+	}
+	if defaultReminder("windows") != "" {
+		t.Error("windows has no default reminder")
+	}
+}
+
+// A value longer than its field (the pre-filled reminder is) must scroll inside the field,
+// not wrap onto a second row of the form.
+func TestNewJobFormLongValuesStayOnOneRow(t *testing.T) {
+	m := newSized(t, 110, 32)
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	m.form.inputs[fieldBody].SetValue(strings.Repeat("long command ", 20))
+	lines := strings.Split(m.View().Content, "\n")
+	for i, line := range lines {
+		if strings.Contains(line, "Command ") {
+			if i+1 >= len(lines) || !strings.Contains(lines[i+1], "Schedule") {
+				t.Fatalf("the command wrapped; the row after it is %q", lines[i+1])
+			}
+			return
+		}
+	}
+	t.Fatal("no Command row in the frame")
 }
 
 func TestNewJobFormRefusesAPastInstant(t *testing.T) {

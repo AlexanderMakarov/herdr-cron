@@ -299,6 +299,11 @@ which also drops them from the help bar, since `key.Binding.Enabled()` is false 
 - The line under Schedule is `schedule.Resolve` applied as the user types: `→ once, <when> (in <d>)`,
   `→ repeats; next <when> (in <d>)`, or the parse error. It is the same function `job add --schedule` uses, so a
   relative instant is stored as the absolute one shown, and a past instant is refused before anything is written.
+- For `kind: shell`, Command starts pre-filled with a reminder that stays until clicked, titled with the job's
+  directory and showing `$HERDR_CRON_JOB_NAME` (`03-job-model.md`): `notify-send -u critical -t 0 …` on Linux and
+  the BSDs, an `osascript` `display alert` on macOS, nothing on Windows. Name + Schedule + save is then a complete
+  reminder, so while the command is the untouched default, Name is required. Switching Kind to `agent` clears an
+  untouched default and switching back restores it; typed text is never replaced. `ctrl+u` clears a field.
 - Cwd starts as the Herdr pane that had focus when the TUI's pane opened: `focused_pane_cwd`, then
   `workspace_cwd`, from `HERDR_PLUGIN_CONTEXT_JSON`. A plugin pane's own cwd is the plugin root (observed on Herdr
   0.8.2), so it is never used; outside a plugin pane the process cwd is.

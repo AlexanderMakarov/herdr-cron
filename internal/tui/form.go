@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"time"
 
@@ -40,6 +41,10 @@ type jobForm struct {
 	err    string
 	saving bool
 	now    func() time.Time
+	// reminder is the command a shell job starts with: a desktop notification showing the
+	// job's name, which makes "name + schedule + save" a complete reminder. "" disables it.
+	reminder string
+	width    int // the inputs' current width; see resize
 }
 
 // jobAddedMsg reports the write. On failure the form stays open with what was typed.
@@ -49,17 +54,70 @@ type jobAddedMsg struct {
 }
 
 func newJobForm(cwd string) *jobForm {
-	f := &jobForm{now: time.Now}
+	f := &jobForm{now: time.Now, reminder: defaultReminder(runtime.GOOS)}
 	for i := range f.inputs {
 		in := textinput.New()
 		in.Prompt = ""
 		f.inputs[i] = in
 	}
-	f.inputs[fieldName].Placeholder = "optional; also becomes the job id"
+	f.inputs[fieldName].Placeholder = "the reminder text; also becomes the job id"
 	f.inputs[fieldSchedule].Placeholder = "+2h, 30m, 0 9 * * 1-5, 2026-12-24T18:00:00+09:00"
 	f.inputs[fieldCwd].SetValue(cwd)
+	f.inputs[fieldBody].SetValue(f.reminder)
 	f.setBodyPlaceholder()
 	return f
+}
+
+// defaultReminder is a notification that stays until it is clicked, titled with the job's
+// directory and showing its name. The name reaches the shell as $HERDR_CRON_JOB_NAME, never
+// interpolated into the command, so any text is safe in it.
+func defaultReminder(goos string) string {
+	switch goos {
+	case "darwin":
+		// An alert, unlike `display notification`, stays until it is dismissed.
+		return `osascript -e 'on run argv' -e 'display alert (item 1 of argv) message (item 2 of argv)' ` +
+			`-e 'end run' "$(basename "$PWD")" "$HERDR_CRON_JOB_NAME"`
+	case "windows":
+		return ""
+	}
+	// Critical urgency with no expiry: the notification daemon keeps it until clicked.
+	return `notify-send -u critical -t 0 -a herdr-cron "$(basename "$PWD")" "$HERDR_CRON_JOB_NAME"`
+}
+
+// resize sets the inputs' width. A textinput's visible window is lazy: it moves only when
+// the cursor leaves it, never when the width changes. A value set before the first frame
+// (the pre-filled reminder, at width 0) keeps a window spanning all of it, and re-setting
+// the same value does not move it, so the field rendered whole and wrapped the form.
+// Emptying the field collapses the window; setting the value again rebuilds it around the
+// cursor at the new width.
+func (f *jobForm) resize(w int) {
+	if w == f.width {
+		return
+	}
+	f.width = w
+	for i := range f.inputs {
+		in := &f.inputs[i]
+		pos := in.Position()
+		v := in.Value()
+		in.SetWidth(w - 1) // the cursor takes a cell beyond the text when it sits at the end
+		in.SetValue("")
+		in.SetValue(v)
+		in.SetCursor(pos)
+	}
+}
+
+// toggleKind switches shell ↔ agent. The default reminder is a shell command, so it leaves
+// with the shell kind and comes back with it, unless the user has typed their own text.
+func (f *jobForm) toggleKind() {
+	f.agent = !f.agent
+	body := f.value(fieldBody)
+	switch {
+	case f.agent && body == f.reminder:
+		f.inputs[fieldBody].SetValue("")
+	case !f.agent && body == "":
+		f.inputs[fieldBody].SetValue(f.reminder)
+	}
+	f.setBodyPlaceholder()
 }
 
 func (f *jobForm) setBodyPlaceholder() {
@@ -110,8 +168,7 @@ func (f *jobForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, formResult) {
 	if f.focus == fieldKind {
 		switch msg.String() {
 		case "space", "left", "right", "h", "l":
-			f.agent = !f.agent
-			f.setBodyPlaceholder()
+			f.toggleKind()
 		}
 		return nil, formContinue
 	}
@@ -147,6 +204,9 @@ func (f *jobForm) edit() (config.Edit, error) {
 			return config.Edit{}, errors.New("prompt is required")
 		}
 		return config.Edit{}, errors.New("command is required")
+	}
+	if !f.agent && f.reminder != "" && body == f.reminder && f.value(fieldName) == "" {
+		return config.Edit{}, errors.New("name is required: the reminder shows it")
 	}
 	expr := f.value(fieldSchedule)
 	if expr == "" {
@@ -219,10 +279,8 @@ func (f *jobForm) view(width int) string {
 		}
 		return st.Render(pad(text, formLabelWidth))
 	}
-	input := func(field formField) string {
-		f.inputs[field].SetWidth(inputWidth)
-		return f.inputs[field].View()
-	}
+	f.resize(inputWidth)
+	input := func(field formField) string { return f.inputs[field].View() }
 	radio := func(on bool, text string) string {
 		if on {
 			return styleOK.Render("● " + text)
@@ -261,7 +319,7 @@ func (f *jobForm) view(width int) string {
 	rows = append(rows,
 		lipgloss.JoinHorizontal(lipgloss.Top,
 			styleButton.Render("save ctrl+s"), " ", styleButton.Render("cancel esc")),
-		styleDim.Render(truncate("tab/↑↓ field · enter next (saves on Cwd)", width)))
+		styleDim.Render(truncate("tab/↑↓ field · enter next (saves on Cwd) · ctrl+u clears a field", width)))
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
 
