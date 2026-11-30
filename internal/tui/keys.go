@@ -19,6 +19,7 @@ type KeyMap struct {
 	RunNow        key.Binding
 	Cancel        key.Binding
 	Delete        key.Binding
+	Sort          key.Binding
 	Copy          key.Binding
 	Follow        key.Binding
 	Reload        key.Binding
@@ -46,6 +47,7 @@ func DefaultKeyMap() KeyMap {
 		RunNow:        key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "run now")),
 		Cancel:        key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "cancel run")),
 		Delete:        key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
+		Sort:          key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "sort: next run/id")),
 		Copy:          key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy")),
 		Follow:        key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "follow")),
 		Reload:        key.NewBinding(key.WithKeys("ctrl+r"), key.WithHelp("ctrl+r", "reload")),
@@ -72,7 +74,7 @@ func (k KeyMap) ShortHelp() []key.Binding {
 func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.PageUp, k.PageDown, k.Top, k.Bottom},
-		{k.Open, k.Back, k.NextPane, k.Reload},
+		{k.Open, k.Back, k.NextPane, k.Sort, k.Reload},
 		{k.ToggleEnabled, k.RunNow, k.Cancel, k.Delete},
 		{k.Copy, k.Follow, k.MouseMode, k.Help, k.Quit},
 	}
