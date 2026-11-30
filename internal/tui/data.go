@@ -116,6 +116,33 @@ func Load(roots paths.Roots) Snapshot {
 	return snap
 }
 
+// jobOrder is the job list's sort key. The zero value, next run, is the default.
+type jobOrder int
+
+const (
+	orderNextRun jobOrder = iota
+	orderID
+)
+
+// sortJobs orders jobs that Load left sorted by id. By next run, the soonest comes first
+// and a job with no next run (paused, or a spent one-shot) goes last; ties keep id order.
+func sortJobs(jobs []JobView, o jobOrder) {
+	if o == orderID {
+		sort.SliceStable(jobs, func(a, b int) bool { return jobs[a].Job.ID < jobs[b].Job.ID })
+		return
+	}
+	sort.SliceStable(jobs, func(a, b int) bool {
+		na, nb := jobs[a].NextRunAt, jobs[b].NextRunAt
+		switch {
+		case na.IsZero() || nb.IsZero():
+			return !na.IsZero() && nb.IsZero()
+		case !na.Equal(nb):
+			return na.Before(nb)
+		}
+		return jobs[a].Job.ID < jobs[b].Job.ID
+	})
+}
+
 // Runs reads one job's history, newest last.
 func Runs(roots paths.Roots, jobID string) []*model.Run {
 	runs, err := store.New(roots).Runs(jobID)

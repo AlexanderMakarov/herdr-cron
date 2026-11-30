@@ -172,6 +172,11 @@ mechanism.
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
+**Order.** Rows are sorted by next run, soonest first; a job with no next run (disabled, or a spent one-shot)
+goes last, and ties fall back to the id. `s` toggles between next run and id, and the sort column's header carries
+`▾`. Next-run order moves rows as time passes (a job that has just fired drops down), so the cursor is kept on its
+job, not on its row number, across every re-read of the store and every re-sort.
+
 The leading glyph is effective `enabled`: `●` enabled, `○` disabled by override, `⊘` disabled by the
 circuit breaker (`consecutiveFailures` reached `limits.maxConsecutiveFailures`, `03-job-model.md`
 §4.5). Columns are that glyph, `name` (or `id`), `schedule.expression` or the `every` duration,
@@ -513,6 +518,7 @@ One `KeyMap` struct of `key.Binding` values built with
 | `Delete` | `d` | `d delete` | 2 | click `btn.job.delete` |
 | `NewJob` | `n` | `n new job` | 1 | — (the form is keyboard-only, §2.5) |
 | `Edit` | `e` | `e edit` | 1, 2 | — (the form is keyboard-only, §2.5) |
+| `Sort` | `s` | `s sort: next run/id` | 1 | — |
 | `Copy` / `Follow` | `y` / `F` | `y copy · F follow` | 3 | click `btn.copy` / — |
 | `Filter` / `Reload` | `/` / `ctrl+r` | `/ filter · ctrl+r reload` | 1 / 1, 2, 3 | click the filter field / — |
 | `MouseMode` | `m` | `m mouse: on` / `m mouse: off` | all | click `hdr.mouse`, only while mouse is on (§6.2) |

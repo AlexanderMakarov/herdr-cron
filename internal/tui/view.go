@@ -87,7 +87,7 @@ func (m *Model) layout() {
 	p := m.panes()
 	switch m.screen {
 	case screenJobs:
-		sizeList(&m.jobs, p.first, jobColumns)
+		sizeList(&m.jobs, p.first, func(w int) []column { return jobColumns(w, m.order) })
 		sizeViewport(&m.detail, p.second)
 	case screenDetail:
 		sizeViewport(&m.detail, p.first)
@@ -126,7 +126,7 @@ func sizeViewport(v *viewport.Model, r image.Rectangle) {
 // column width, padding included (renderCell), so the widths must sum to w or the header
 // wraps and the layout collapses. The name column takes what is left; when that is too
 // little to read, the optional columns are shed one at a time.
-func jobColumns(w int) []column {
+func jobColumns(w int, o jobOrder) []column {
 	const glyph, run = 4, 4
 	sched, next, last := 18, 13, 10
 	name := func() int { return w - glyph - run - sched - next - last }
@@ -136,11 +136,15 @@ func jobColumns(w int) []column {
 		}
 		*optional = 0
 	}
+	jobTitle, nextTitle := "job", "next run ▾"
+	if o == orderID {
+		jobTitle, nextTitle = "job ▾", "next run"
+	}
 	return []column{
 		{Width: glyph},
-		{Title: "job", Width: maxInt(1, name())},
+		{Title: jobTitle, Width: maxInt(1, name())},
 		{Title: "schedule", Width: sched},
-		{Title: "next run", Width: next},
+		{Title: nextTitle, Width: next},
 		{Title: "last", Width: last},
 		{Width: run},
 	}

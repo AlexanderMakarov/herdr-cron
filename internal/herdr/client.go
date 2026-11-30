@@ -455,7 +455,13 @@ func (c *Client) OpenPluginPane(ctx context.Context, pluginID, entrypoint, place
 	if placement == "split" && direction != "" {
 		args = append(args, "--direction", direction)
 	}
-	return c.call(ctx, nil, args...)
+	err := c.call(ctx, nil, args...)
+	// No server to open a pane in is unavailability, not a refusal
+	// (docs/spec/05-cli.md §2.1); Herdr's own code stays readable in the chain.
+	if Code(err) == "server_not_running" {
+		return fmt.Errorf("%w: %w", ErrUnavailable, err)
+	}
+	return err
 }
 
 // ClosePane tears down a run's pane. It is idempotent: a pane that is already
