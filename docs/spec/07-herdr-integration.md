@@ -324,8 +324,11 @@ The sequence replaces steps 1–10:
    `herdr.session` and `herdr.paneId`. Nothing is created, so nothing is cleaned up. The pane is never closed,
    whatever the outcome.
 
-Pane ids are stable while the pane lives. A job made in the TUI targets the pane the TUI was opened from
-(`06-tui.md` §2.5).
+Pane ids are stable while the pane lives, but only within their session: `current` resolves in the daemon
+(its `HERDR_SESSION`, else the default session), so a pane in a named session needs that `session` written. A
+job made in the TUI targets the pane the TUI was opened from and writes the TUI's `HERDR_SESSION` when there
+is one (`06-tui.md` §2.5). Clearing `pane` on update also drops `session`, so the job's new agents go back to
+herdr-cron's own session.
 
 ## 4. Outcome classification
 

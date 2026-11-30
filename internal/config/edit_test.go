@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/huketo/herdr-cron/internal/model"
 )
 
 const authored = `version: 1
@@ -181,4 +183,47 @@ func TestAddJobWithFreeIDSuffixesATakenID(t *testing.T) {
 	if strings.Join(got, ",") != "backup,backup-2,backup-3" {
 		t.Fatalf("ids = %v, want backup, backup-2, backup-3", got)
 	}
+}
+
+// A pane move can change the session without changing the prompt; clearing the pane drops
+// the pane's session, so the job's new agents go back to herdr-cron's own; a shell job
+// never grows an agent map.
+func TestPaneEditsCarryTheirSession(t *testing.T) {
+	p := write(t, `version: 1
+jobs:
+  - id: ask
+    schedule: { cron: "0 9 * * *" }
+    kind: agent
+    agent: { prompt: hello }
+  - id: sh
+    schedule: { cron: "0 9 * * *" }
+    kind: shell
+    shell: { command: "true" }
+`)
+	apply := func(e Edit) {
+		t.Helper()
+		if _, issues, err := Apply(p, UpdateJob(e)); err != nil || len(issues) > 0 {
+			t.Fatalf("apply %s: %v %v", e.ID, err, issues)
+		}
+	}
+	agent := func() model.AgentPayload {
+		t.Helper()
+		loaded, _ := Load(p)
+		j, _ := loaded.Job("ask")
+		ap, ok := j.Payload.(model.AgentPayload)
+		if !ok {
+			t.Fatalf("ask payload = %#v", j.Payload)
+		}
+		return ap
+	}
+	pane, session, clear := " wF:p1 ", "work", ""
+	apply(Edit{ID: "ask", Pane: &pane, Session: &session})
+	if a := agent(); a.Pane != "wF:p1" || a.Session != "work" {
+		t.Fatalf("pane %q, session %q", a.Pane, a.Session)
+	}
+	apply(Edit{ID: "ask", Pane: &clear})
+	if a := agent(); a.Pane != "" || a.Session != "herdr-cron" {
+		t.Fatalf("after clearing: pane %q, session %q", a.Pane, a.Session)
+	}
+	apply(Edit{ID: "sh", Pane: &clear, Session: &session})
 }
