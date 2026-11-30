@@ -303,7 +303,7 @@ func TestNewJobFormWrapsFreeTextInsideItsField(t *testing.T) {
 	}
 	// Read the form's own rendering: the screen behind it shows through at the edges, and
 	// what it shows (countdowns, times) depends on the clock and the time zone.
-	lines := strings.Split(ansi.Strip(m.form.view(m.width-8)), "\n")
+	lines := strings.Split(ansi.Strip(m.form.view(m.width-8, m.height)), "\n")
 	// The command's rows run from its label to the schedule's; their words, in order, must
 	// be the whole command.
 	var words []string
@@ -337,23 +337,35 @@ func TestNewJobFormWrapsFreeTextInsideItsField(t *testing.T) {
 	}
 }
 
-func TestNewJobFormEnterInCommandIsANewLine(t *testing.T) {
+var (
+	keyShiftEnter = tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift}
+	keyCtrlJ      = tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}
+)
+
+// enter always moves on; shift+enter (or ctrl+j, the LF byte, for terminals that cannot
+// report shift+enter) breaks the line, in Name and in Command alike.
+func TestNewJobFormLineBreaksAndEnter(t *testing.T) {
+	if keyShiftEnter.String() != "shift+enter" || keyCtrlJ.String() != "ctrl+j" {
+		t.Fatalf("keys stringify as %q and %q", keyShiftEnter.String(), keyCtrlJ.String())
+	}
 	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", paneContext(t, map[string]string{"focused_pane_cwd": t.TempDir()}))
 	m := newSized(t, 110, 40)
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 	m = typeText(t, m, "Two steps")
-	m, _ = press(t, m, keyEnter) // name: enter moves on
+	m, _ = press(t, m, keyShiftEnter)
+	m = typeText(t, m, "in one job")
+	if m.form.focus != fieldName {
+		t.Fatal("shift+enter in Name left the field")
+	}
+	m, _ = press(t, m, keyEnter)
 	if m.form.focus != fieldKind {
 		t.Fatalf("enter in Name went to field %d, want Kind", m.form.focus)
 	}
 	m, _ = press(t, m, keyTab)
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
 	m = typeText(t, m, "make build")
-	m, _ = press(t, m, keyEnter) // command: enter is a newline
+	m, _ = press(t, m, keyCtrlJ)
 	m = typeText(t, m, "make test")
-	if m.form.focus != fieldBody {
-		t.Fatalf("enter in Command left the field")
-	}
 	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp}) // row 2 → row 1, still in Command
 	if m.form.focus != fieldBody {
 		t.Fatal("↑ on the second row left the field")
@@ -365,17 +377,63 @@ func TestNewJobFormEnterInCommandIsANewLine(t *testing.T) {
 	m.form.inputs[fieldSchedule].SetValue("+1h")
 	m, cmd := press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	m = submit(t, m, cmd)
-	j := loadJob(t, m, "two-steps")
+	j := loadJob(t, m, "two-steps-in-one-job")
+	if j.Name != "Two steps\nin one job" {
+		t.Errorf("name = %q, want the line break kept", j.Name)
+	}
 	if p, ok := j.Payload.(model.ShellPayload); !ok || p.Command != "make build\nmake test" {
 		t.Errorf("payload = %#v, want both lines", j.Payload)
 	}
+	// The job list is one row per job: the name is flattened there, not cut. The write's
+	// follow-up store re-read is a command submit does not run, so apply it here.
+	updated, _ := m.Update(snapshotMsg(Load(m.roots)))
+	m = asModel(t, updated)
+	if !strings.Contains(ansi.Strip(m.View().Content), "│ ●   Two steps in") { // flattened; the cell is narrow
+		t.Error("the job list does not show the two-line name on one row")
+	}
 }
 
-func TestNewJobFormNameIsOneLine(t *testing.T) {
-	f := newJobForm("/tmp")
-	f.inputs[fieldName].SetValue("pasted\n  over\nlines")
-	if got := f.value(fieldName); got != "pasted over lines" {
-		t.Fatalf("name = %q", got)
+// The name is the text the user wrote down; for an agent it is also the prompt.
+func TestNewJobFormAgentUsesTheNameAsThePrompt(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", paneContext(t, map[string]string{"focused_pane_cwd": t.TempDir()}))
+	m := newSized(t, 110, 40)
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	m, _ = press(t, m, keyTab)
+	m, _ = press(t, m, keySpace) // → agent; the untouched reminder is cleared
+	m.form.inputs[fieldSchedule].SetValue("+1h")
+
+	m, cmd := press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	if cmd != nil || m.form.err != "name or prompt is required" {
+		t.Fatalf("an empty agent job: err %q", m.form.err)
+	}
+
+	m.form.inputs[fieldName].SetValue("Continue the refactor\nand run the tests")
+	m, cmd = press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	m = submit(t, m, cmd)
+	j := loadJob(t, m, "continue-the-refactor-and-run-the-tests")
+	if p, ok := j.Payload.(model.AgentPayload); !ok || p.Prompt != "Continue the refactor\nand run the tests" {
+		t.Errorf("payload = %#v, want the name as the prompt", j.Payload)
+	}
+}
+
+// The growing fields share the terminal's height: more than the old three rows when there
+// is room, and never so many that the form runs off the screen.
+func TestNewJobFormFieldsGrowWithTheTerminal(t *testing.T) {
+	long := strings.TrimSpace(strings.Repeat("a fairly long reminder text ", 300)) // ≫ any cap
+	for _, h := range []int{24, 40, 60} {
+		m := newSized(t, 110, h)
+		m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
+		m.form.inputs[fieldName].SetValue(long)
+		m.form.inputs[fieldBody].SetValue(long)
+		frame := m.View().Content
+		if got := lipgloss.Height(frame); got > h {
+			t.Errorf("h=%d: the frame is %d rows", h, got)
+		}
+		name := m.form.name
+		if want := (h - formFixedRows) / 2; name.Height() != want {
+			t.Errorf("h=%d: Name is %d rows, want %d", h, name.Height(), want)
+		}
 	}
 }
 

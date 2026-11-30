@@ -297,10 +297,14 @@ which also drops them from the help bar, since `key.Binding.Enabled()` is false 
 switched with `space`, `←`/`→`, `h`/`l` only while it has focus), **Command** or **Prompt** (the label follows
 Kind), **Schedule**, **Cwd**.
 
-- Name and Command/Prompt soft-wrap and grow with their text (up to 3 and 8 rows), so the whole text is visible;
-  Schedule and Cwd are one row and scroll. Command/Prompt is multi-line: `enter` inserts a newline there, and
-  `↑`/`↓` move between its rows, leaving the field from its first and last row. Name is one logical line: `enter`
-  moves on, and a pasted newline becomes a space.
+- Name and Command/Prompt are multi-line, soft-wrap, and grow with their text; they share the terminal rows the
+  rest of the form leaves (half each), and past that their text scrolls, so the form never runs off the screen.
+  Schedule and Cwd are one row and scroll. A line break is `shift+enter` or `ctrl+enter` (told apart from `enter`
+  through the kitty keyboard protocol Bubble Tea v2 requests) or `ctrl+j`, the LF byte, which works in any
+  terminal. `↑`/`↓` move between a multi-line field's rows, leaving it from its first and last row.
+- With Kind `agent` and an empty Prompt, the Name is sent as the prompt: the name is the text the user wrote
+  down. Only when both are empty is the job refused (`name or prompt is required`).
+- The job list flattens a multi-line name onto its one row.
 
 - The line under Schedule is `schedule.Resolve` applied as the user types: `→ once, <when> (in <d>)`,
   `→ repeats; next <when> (in <d>)`, or the parse error. It is the same function `job add --schedule` uses, so a
@@ -313,9 +317,9 @@ Kind), **Schedule**, **Cwd**.
 - Cwd starts as the Herdr pane that had focus when the TUI's pane opened: `focused_pane_cwd`, then
   `workspace_cwd`, from `HERDR_PLUGIN_CONTEXT_JSON`. A plugin pane's own cwd is the plugin root (observed on Herdr
   0.8.2), so it is never used; outside a plugin pane the process cwd is.
-- `tab`/`shift+tab` move between fields, as do `↓`/`↑` outside a multi-line field; `enter` outside
-  Command/Prompt advances and saves on the last field; `ctrl+s` saves from any field; `esc` and `ctrl+c` cancel.
-  Every other key is text, `q` and `?` included.
+- `enter` and `tab` move to the next field (`enter` saves on the last one), `shift+tab` to the previous;
+  `↓`/`↑` do too outside a multi-line field; `ctrl+s` saves from any field; `esc` and `ctrl+c` cancel. Every other
+  key is text, `q` and `?` included.
 - The write is `config.Apply(config.AddJobWithFreeID)` — the `job add` path — so there is still one YAML writer
   (§1.2). The id is the name, or the command/prompt when there is no name, reduced to `[a-z0-9-]` and 40
   characters (`job` when nothing survives); a taken id gets `-2`, `-3`, … chosen under the `jobs.yaml` lock.

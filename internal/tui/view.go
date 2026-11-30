@@ -196,7 +196,7 @@ func (m *Model) syncJobs() {
 		}
 		rows = append(rows, []cellText{
 			enabledCell(v),
-			text(orID(v.Job.Name, v.Job.ID)),
+			text(oneLine(orID(v.Job.Name, v.Job.ID))),
 			text(v.ScheduleText()),
 			next,
 			statusCell(v.Last),
@@ -679,7 +679,7 @@ func (m *Model) renderForm(screen string, rects []hitRect) (string, []hitRect) {
 	// As wide as the terminal allows: the free-text fields wrap, so width is what keeps a
 	// command or a prompt short in rows.
 	w := maxInt(30, m.width-4)
-	rendered := styleFocused.Width(w).Padding(0, 1).Render(m.form.view(w - 4))
+	rendered := styleFocused.Width(w).Padding(0, 1).Render(m.form.view(w-4, m.height))
 
 	x := maxInt(0, (m.width-lipgloss.Width(rendered))/2)
 	y := maxInt(0, (m.height-lipgloss.Height(rendered))/2)
@@ -931,6 +931,9 @@ func truncate(s string, w int) string {
 	}
 	return string(out)
 }
+
+// oneLine flattens text for a one-row cell: a job name may hold line breaks.
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 
 func orID(name, id string) string {
 	if name != "" {

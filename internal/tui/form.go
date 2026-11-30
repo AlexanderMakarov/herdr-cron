@@ -33,19 +33,15 @@ const (
 
 const formLabelWidth = 10
 
-// Row limits of the growing fields: a name is a line or two, a script or prompt can be longer.
-const (
-	nameMaxRows = 3
-	bodyMaxRows = 8
-)
-
 type jobForm struct {
 	inputs [fieldCount]formInput // fieldKind's slot is unused: it is a toggle
-	agent  bool
-	focus  formField
-	err    string
-	saving bool
-	now    func() time.Time
+	// name and body are inputs[fieldName] and inputs[fieldBody], typed for their row limits.
+	name, body *areaInput
+	agent      bool
+	focus      formField
+	err        string
+	saving     bool
+	now        func() time.Time
 	// reminder is the command a shell job starts with: a desktop notification showing the
 	// job's name, which makes "name + schedule + save" a complete reminder. "" disables it.
 	reminder string
@@ -59,9 +55,10 @@ type jobAddedMsg struct {
 
 func newJobForm(cwd string) *jobForm {
 	f := &jobForm{now: time.Now, reminder: defaultReminder(runtime.GOOS)}
-	f.inputs[fieldName] = newAreaInput(nameMaxRows, false)
+	f.name, f.body = newAreaInput(), newAreaInput()
+	f.inputs[fieldName] = f.name
 	f.inputs[fieldKind] = newLineInput()
-	f.inputs[fieldBody] = newAreaInput(bodyMaxRows, true)
+	f.inputs[fieldBody] = f.body
 	f.inputs[fieldSchedule] = newLineInput()
 	f.inputs[fieldCwd] = newLineInput()
 	f.inputs[fieldName].setPlaceholder("the reminder text; also becomes the job id")
@@ -104,7 +101,7 @@ func (f *jobForm) toggleKind() {
 
 func (f *jobForm) setBodyPlaceholder() {
 	if f.agent {
-		f.inputs[fieldBody].setPlaceholder("prompt sent to a fresh agent")
+		f.inputs[fieldBody].setPlaceholder("empty: the name is the prompt")
 	} else {
 		f.inputs[fieldBody].setPlaceholder("shell command, run with /bin/sh -c")
 	}
@@ -132,10 +129,9 @@ const (
 )
 
 func (f *jobForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, formResult) {
-	// A multi-line field keeps enter (a newline) and ↑/↓ (between its rows) for itself,
-	// except that ↑ on its first row and ↓ on its last leave it.
+	// A multi-line field keeps ↑/↓ (between its rows) for itself, except that ↑ on its
+	// first row and ↓ on its last leave it. enter always moves on; see areaInput.
 	area, multiline := f.inputs[f.focus].(*areaInput)
-	multiline = multiline && area.newlines
 	switch msg.String() {
 	case "esc", "ctrl+c":
 		return nil, formCancel
@@ -154,9 +150,6 @@ func (f *jobForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, formResult) {
 			return f.setFocus(f.focus - 1), formContinue
 		}
 	case "enter":
-		if multiline {
-			break
-		}
 		if f.focus == fieldCount-1 {
 			return nil, formSubmit
 		}
@@ -188,22 +181,20 @@ func (f *jobForm) forward(msg tea.Msg) tea.Cmd {
 }
 
 func (f *jobForm) value(field formField) string {
-	v := strings.TrimSpace(f.inputs[field].Value())
-	if field == fieldName {
-		// A name is one line (it is a notification's text and the id's source); a newline
-		// can only arrive by paste.
-		v = strings.Join(strings.Fields(v), " ")
-	}
-	return v
+	return strings.TrimSpace(f.inputs[field].Value())
 }
 
 // edit validates the form and builds the config.Edit to write. Its ID is only a base:
 // config.AddJobWithFreeID makes it unique under the jobs.yaml lock.
 func (f *jobForm) edit() (config.Edit, error) {
 	body := f.value(fieldBody)
+	if body == "" && f.agent {
+		// The name is the text the user wrote down; for an agent it is the prompt too.
+		body = f.value(fieldName)
+	}
 	if body == "" {
 		if f.agent {
-			return config.Edit{}, errors.New("prompt is required")
+			return config.Edit{}, errors.New("name or prompt is required")
 		}
 		return config.Edit{}, errors.New("command is required")
 	}
@@ -272,8 +263,16 @@ func (f *jobForm) schedulePreview(w int) string {
 	return styleOK.Render(truncate(text, w))
 }
 
-func (f *jobForm) view(width int) string {
+// formFixedRows is every row of the form except the two growing fields, including the
+// box's border: title, blank, kind, schedule, its preview, cwd, blank, error, buttons, hint.
+const formFixedRows = 12
+
+func (f *jobForm) view(width, height int) string {
 	inputWidth := maxInt(10, width-formLabelWidth-4)
+	// The growing fields share what is left of the terminal, so the form never runs off it.
+	spare := maxInt(2, height-formFixedRows)
+	f.name.setMaxRows(spare / 2)
+	f.body.setMaxRows(spare - spare/2)
 	label := func(field formField, text string) string {
 		st := styleDim
 		if f.focus == field {
@@ -327,7 +326,7 @@ func (f *jobForm) view(width int) string {
 	rows = append(rows,
 		lipgloss.JoinHorizontal(lipgloss.Top,
 			styleButton.Render("save ctrl+s"), " ", styleButton.Render("cancel esc")),
-		styleDim.Render(truncate("tab field · enter next, or a new line in "+bodyLabel+" · ctrl+u clears to line start", width)))
+		styleDim.Render(truncate("enter/tab next field · shift+enter or ctrl+j new line · ctrl+u clear to line start", width)))
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
 

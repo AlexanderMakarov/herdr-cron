@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/textarea"
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
@@ -58,27 +59,36 @@ func (l *lineInput) setWidth(w int) {
 	l.SetCursor(pos)
 }
 
-// areaInput is a soft-wrapping field of 1..maxRows rows. With newlines off, enter is left
-// to the form (it moves to the next field) and a pasted newline becomes a space.
+// areaInput is a soft-wrapping, multi-line field that grows with its text up to a row
+// limit the form sets from the terminal height (setMaxRows); past it, the text scrolls.
+//
+// enter belongs to the form (next field, or save on the last one), so a line break is
+// shift+enter or ctrl+enter, which Bubble Tea v2 can tell apart because it asks the
+// terminal for the kitty keyboard protocol, or ctrl+j, the LF byte itself, which works in
+// any terminal.
 type areaInput struct {
 	textarea.Model
-	newlines bool
 }
 
-func newAreaInput(maxRows int, newlines bool) *areaInput {
+// contentRowLimit stops the textarea treating its visible height as a cap on the text:
+// with MaxContentHeight unset it refuses new lines once the line count reaches MaxHeight.
+const contentRowLimit = 10_000
+
+func newAreaInput() *areaInput {
 	ta := textarea.New()
 	ta.Prompt = ""
 	ta.ShowLineNumbers = false
 	ta.DynamicHeight = true
 	ta.MinHeight = 1
-	ta.MaxHeight = maxRows
-	ta.KeyMap.InsertNewline.SetEnabled(newlines)
+	ta.MaxHeight = 3
+	ta.MaxContentHeight = contentRowLimit
+	ta.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "ctrl+enter", "ctrl+j"))
 	// The default styles highlight the cursor's row; in a form that reads as a selection.
 	st := ta.Styles()
 	st.Focused.CursorLine = lipgloss.NewStyle()
 	st.Blurred.CursorLine = lipgloss.NewStyle()
 	ta.SetStyles(st)
-	return &areaInput{Model: ta, newlines: newlines}
+	return &areaInput{Model: ta}
 }
 
 func (a *areaInput) update(msg tea.Msg) tea.Cmd {
@@ -92,6 +102,15 @@ func (a *areaInput) setPlaceholder(s string) { a.Placeholder = s }
 func (a *areaInput) setWidth(w int) {
 	if w != a.Width() {
 		a.SetWidth(w)
+	}
+}
+
+// setMaxRows sets how many rows the field may grow to. Re-applying the width makes the
+// textarea recompute its height against the new limit.
+func (a *areaInput) setMaxRows(n int) {
+	if n = max(1, n); n != a.MaxHeight {
+		a.MaxHeight = n
+		a.SetWidth(a.Width())
 	}
 }
 
