@@ -112,6 +112,7 @@ set:
 | `schema` | `schema` | `commands[]` |
 | `service install/uninstall/status` | `service` | `driver`, `installed`, `entries[]` |
 | `install-cli` | `install_cli` | `path`, `linked` |
+| `open-tui` | `tui_opened` | `placement`, `direction` (split only) |
 | `daemon` | — | no envelope; it is a long-running process logging to stderr or the log file |
 
 ### 2.1 Error codes
@@ -128,7 +129,8 @@ Stable. New codes may be added; existing codes never change meaning.
 | `run_not_found` | No such run id. |
 | `daemon_unreachable` | No live daemon claimed a trigger within the grace period. |
 | `daemon_already_running` | `daemon` started while the lock is held. |
-| `herdr_unavailable` | `kind: agent` operation with no `herdr` binary or no reachable server. |
+| `herdr_unavailable` | `kind: agent` operation, or `open-tui`, with no `herdr` binary or no reachable server. |
+| `herdr_error` | Herdr was reached but refused the request (`open-tui`). `error.message` carries Herdr's own code and message; Herdr's codes are never passed through as herdr-cron's. |
 | `agent_blocked` | The agent stopped at an approval or question UI. |
 | `cwd_missing` | The job's `cwd` does not exist. |
 | `limit_exceeded` | A run was refused by `limits`. |
@@ -293,6 +295,7 @@ herdr-cron service install   [--driver daemon|os-scheduler] [--user] [--now]
 herdr-cron service uninstall [--yes]
 herdr-cron service status
 herdr-cron install-cli       [--dir PATH] [--force]
+herdr-cron open-tui          [--placement split|overlay|tab|zoomed] [--direction right|down]
 ```
 
 `--driver daemon` installs a systemd user unit / launchd LaunchAgent / Windows Scheduled Task
@@ -307,6 +310,13 @@ on Windows. It exists so a Herdr plugin install turns into a standalone CLI an a
 directly — the `herdr-hitl` precedent behind decision D4 — and is exposed as a plugin action in
 [`07-herdr-integration.md`](07-herdr-integration.md) §8. `result.type` is `install_cli` with
 `path` and `linked` (bool).
+
+`open-tui` asks Herdr to open the plugin's `tui` pane (`plugin pane open --entrypoint tui --focus`,
+`--placement` defaulting to `split`, and for a split `--direction` defaulting to `right`) and exits. It backs the plugin's `open` action, which exists because a
+Herdr keybinding can only name an action and the manifest only execs this binary
+([`07-herdr-integration.md`](07-herdr-integration.md) §8). The plugin id is `HERDR_PLUGIN_ID`, falling back to
+`huketo.herdr-cron`. `result.type` is `tui_opened` with `placement`. Failures are `herdr_unavailable` (no binary or
+no server) or `herdr_error` (Herdr refused).
 
 ### 3.5 Introspection
 

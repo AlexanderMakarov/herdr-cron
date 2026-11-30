@@ -350,6 +350,7 @@ herdr-cron --skill
 | `herdr-cron run get` | run 레코드 하나 표시 | — |
 | `herdr-cron run list` | run 목록, 최신이 뒤 | `--job`, `--status`, `--limit`, `--since` |
 | `herdr-cron run logs` | run이 캡처한 출력 표시 | `--tail`, `--follow` |
+| `herdr-cron open-tui` | 포커스된 pane 옆에 TUI를 Herdr pane으로 엶; 플러그인 `open` 액션이 사용 | `--placement`, `--direction` |
 | `herdr-cron run-once` | 이 프로세스에서 job을 정확히 한 번 실행 | — |
 | `herdr-cron schema` | 명령 트리를 JSON으로 출력 | `--command` |
 | `herdr-cron service` | OS 스케줄러에 herdr-cron 등록 | (그룹) |
@@ -368,6 +369,16 @@ TTY에서 그냥 `herdr-cron`을 실행하면 사람용 표면이 열립니다. 
 - **job 목록.** job마다 한 행: 상태 글리프(`●` 활성, `○` 사용자가 끔, `⊘` 회로 차단기가 끔), 이름, 일정, 다음 실행까지의 카운트다운, 마지막 결과. 행을 클릭하면 선택되고, 400 ms 안에 다시 클릭하면 열립니다. 글리프를 클릭하면 일시 중지·재개되며, 이때 override 파일만 쓰이고 `jobs.yaml`은 바이트 단위로 그대로입니다. 행 끝의 `▶`를 클릭하면 지금 실행합니다. 휠로 스크롤합니다.
 - **job 상세.** 한 번의 읽기로 확정된 job, 다음 다섯 번의 발사 시각, 최근 열 개의 run이 모두 옵니다. 상세 화면 하나를 여는 데 왕복 네 번이 아니라 한 번이면 됩니다. 버튼으로 실행·일시 중지·삭제를 하며, 삭제는 purge 체크박스가 있는 확인 모달을 열고 첫 클릭으로는 절대 지우지 않습니다.
 - **실행 히스토리와 출력.** 소요 시간·상태·트리거·종료 코드가 캡처된 로그와 나란히 놓입니다. `[copy]`는 출력을 시스템 클립보드에 넣습니다. 마우스 리포팅이 터미널 기본 선택을 무력화하는 문제에 대한 설계된 답입니다.
+- **새 job.** job 목록에서 `n`을 누르면 폼이 열립니다: 이름, 종류(`shell` 또는 `agent`, space로 전환), 명령 또는 프롬프트, 스케줄, cwd. 스케줄 아래 줄은 쓰기 전에 그 의미(`→ once, Mon 30 Nov 11:48 (in 2h)`)나 잘못된 이유를 보여 줍니다. cwd는 TUI pane이 열릴 때 포커스되어 있던 Herdr pane의 디렉터리(`HERDR_PLUGIN_CONTEXT_JSON`)로, 플러그인 pane 밖에서는 셸 자신의 cwd로 시작합니다. `tab`/`↑↓`로 필드 이동, `enter`는 다음 필드로 가고 마지막 필드에서 저장, `ctrl+s`는 어디서든 저장, `esc`는 취소합니다. 쓰기는 `herdr-cron job add`와 같은 코드 경로를 거치며, 오류가 나면 입력한 내용을 유지한 채 폼이 열려 있습니다.
+- **키로 열기.** Herdr 키 바인딩은 액션을 가리키므로, 플러그인의 `open` 액션이 `herdr-cron open-tui`를 실행합니다:
+
+  ```toml
+  [[keys.command]]
+  key = "prefix+shift+c"
+  type = "plugin_action"
+  command = "huketo.herdr-cron.open"
+  ```
+
 - **`m`으로 마우스를 토글합니다.** 리포팅을 끄면 터미널 자체의 선택·복사가 돌아오고, 멀티플렉서가 이벤트를 삼킬 때의 대비책이 됩니다. 이 키 바인딩은 편의가 아니라 필수입니다. 마우스 리포팅이 꺼지면 화면의 배지를 클릭할 수 없으므로, 도움말 바가 항상 `m`을 노출합니다.
 - **키보드.** `tab`은 한 화면의 두 pane 사이로 포커스를 옮기며, 테두리가 강조된 pane이 곧 키가 닿는 pane입니다. `↑/↓`는 한 행 또는 한 줄, `pgup/pgdn`은 한 페이지, `home/end`는 양쪽 끝으로 이동합니다. 보이는 것보다 많은 내용을 담은 pane은 마지막 행에 그 사실을 표시하는데, 본문은 `▲ 42% ▼`, 목록은 `▲ 3-14/40 ▼` 형태입니다. 그래서 아래에 내용이 더 있는 pane을 다 읽은 pane으로 착각하지 않습니다.
 

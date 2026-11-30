@@ -425,6 +425,18 @@ func (c *Client) AgentList(ctx context.Context) ([]Agent, error) {
 	return out.Agents, err
 }
 
+// OpenPluginPane asks Herdr to open one of a plugin's [[panes]] and focus it. Herdr gives
+// the new pane HERDR_PLUGIN_CONTEXT_JSON describing the pane that had focus before it.
+// direction ("right" or "down") applies to a split only; "" leaves the choice to Herdr.
+func (c *Client) OpenPluginPane(ctx context.Context, pluginID, entrypoint, placement, direction string) error {
+	args := []string{"plugin", "pane", "open", "--plugin", pluginID,
+		"--entrypoint", entrypoint, "--placement", placement, "--focus"}
+	if placement == "split" && direction != "" {
+		args = append(args, "--direction", direction)
+	}
+	return c.call(ctx, nil, args...)
+}
+
 // ClosePane tears down a run's pane. It is idempotent: a pane that is already
 // gone is success, because cleanup runs on every terminal outcome including the
 // ones where the pane died on its own.
