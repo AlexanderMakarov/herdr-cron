@@ -180,6 +180,9 @@ func AddJob(e Edit) func(*yaml.Node) error {
 		if err := applyEdit(node, e); err != nil {
 			return err
 		}
+		// A fresh file starts as `jobs: []`, and yaml.v3 keeps that flow style when the
+		// sequence grows, which would write every job on one line of a file people edit.
+		jobs.Style &^= yaml.FlowStyle
 		jobs.Content = append(jobs.Content, node)
 		return nil
 	}
