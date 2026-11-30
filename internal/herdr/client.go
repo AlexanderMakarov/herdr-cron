@@ -126,6 +126,9 @@ func New(session string) (*Client, error) {
 	return &Client{bin: bin, session: session}, nil
 }
 
+// NewAt builds a client for a given herdr binary, skipping resolution: a test's stand-in.
+func NewAt(bin, session string) *Client { return &Client{bin: bin, session: session} }
+
 // Session reports the session this client targets, "" meaning the default.
 func (c *Client) Session() string { return c.session }
 
@@ -352,6 +355,24 @@ func (c *Client) Prompt(ctx context.Context, target, text string, timeoutMS int)
 	var out agentEnvelope
 	err := c.call(ctx, &out, "agent", "prompt", target, text,
 		"--wait", "--timeout", strconv.Itoa(timeoutMS))
+	return out.Agent, err
+}
+
+// PromptDelivered submits the prompt and waits only until the agent starts working on it:
+// proof of delivery, not of completion. It is the pane-target path, where the agent is a
+// human's and its turn may run as long as they keep talking to it
+// (docs/spec/07-herdr-integration.md §3.2).
+func (c *Client) PromptDelivered(ctx context.Context, target, text string, timeoutMS int) (Agent, error) {
+	var out agentEnvelope
+	err := c.call(ctx, &out, "agent", "prompt", target, text,
+		"--wait", "--until", "working", "--timeout", strconv.Itoa(timeoutMS))
+	return out.Agent, err
+}
+
+// Get reports one agent by name or pane id.
+func (c *Client) Get(ctx context.Context, target string) (Agent, error) {
+	var out agentEnvelope
+	err := c.call(ctx, &out, "agent", "get", target)
 	return out.Agent, err
 }
 

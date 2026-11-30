@@ -37,6 +37,7 @@ type Edit struct {
 	AgentKind  *string
 	Session    *string
 	NoOpMarker *string
+	Pane       *string // "" removes the key: the job starts a new agent again
 
 	MaxAttempts   *int
 	MaxRunsPerDay *int
@@ -278,6 +279,14 @@ func applyEdit(node *yaml.Node, e Edit) error {
 		setIfString(agent, "agent_kind", e.AgentKind)
 		setIfString(agent, "session", e.Session)
 		setIfString(agent, "no_op_marker", e.NoOpMarker)
+	}
+	if e.Pane != nil {
+		switch agent := mapGet(node, "agent"); {
+		case *e.Pane != "":
+			setScalar(mapEnsure(node, "agent"), "pane", *e.Pane)
+		case agent != nil: // a shell job has no agent map to clear, and must not get one
+			mapDelete(agent, "pane")
+		}
 	}
 
 	setIfString(node, "cwd", e.Cwd)

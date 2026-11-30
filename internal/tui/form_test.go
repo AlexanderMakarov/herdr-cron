@@ -254,18 +254,18 @@ func TestNewJobFormKindToggleKeepsTypedText(t *testing.T) {
 	f.reminder = "notify"
 	f.inputs[fieldBody].SetValue("notify")
 
-	f.toggleKind()
+	f.toggleKind(+1)
 	if !f.agent || f.value(fieldBody) != "" {
 		t.Fatalf("to agent: body %q, want the reminder cleared", f.value(fieldBody))
 	}
-	f.toggleKind()
+	f.toggleKind(+1)
 	if f.agent || f.value(fieldBody) != "notify" {
 		t.Fatalf("back to shell: body %q, want the reminder restored", f.value(fieldBody))
 	}
 
 	f.inputs[fieldBody].SetValue("make test")
-	f.toggleKind()
-	f.toggleKind()
+	f.toggleKind(+1)
+	f.toggleKind(+1)
 	if f.value(fieldBody) != "make test" {
 		t.Fatalf("typed text was replaced: %q", f.value(fieldBody))
 	}

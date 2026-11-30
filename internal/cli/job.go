@@ -277,7 +277,7 @@ func tail[T any](v []T, n int) []T {
 func jobAddCmd(g *globals, update bool) *cobra.Command {
 	var e config.Edit
 	var name, description, scheduleExpr, timezone, catchup, concurrency, cwd, timeout string
-	var command, prompt, agentKind, session, noOpMarker string
+	var command, prompt, agentKind, session, noOpMarker, pane string
 	var env, tags []string
 	var maxAttempts, maxRunsPerDay int
 	var paused, dryRun bool
@@ -344,6 +344,7 @@ func jobAddCmd(g *globals, update bool) *cobra.Command {
 			bind("agent-kind", &e.AgentKind, &agentKind)
 			bind("session", &e.Session, &session)
 			bind("no-op-marker", &e.NoOpMarker, &noOpMarker)
+			bind("pane", &e.Pane, &pane)
 			if scheduleExpr != "" {
 				e.Schedule = &scheduleExpr
 			}
@@ -431,6 +432,7 @@ func jobAddCmd(g *globals, update bool) *cobra.Command {
 	f.StringVar(&agentKind, "agent-kind", "", "agent kind for kind: agent")
 	f.StringVar(&session, "session", "", "Herdr session for kind: agent")
 	f.StringVar(&noOpMarker, "no-op-marker", "", "output that means the run did nothing")
+	f.StringVar(&pane, "pane", "", `Herdr pane of a running agent to prompt instead of starting one ("" on update: start one again)`)
 	f.StringSliceVar(&tags, "tag", nil, "repeatable tag")
 	f.StringArrayVar(&env, "env", nil, "repeatable KEY=VALUE")
 	f.IntVar(&maxAttempts, "max-attempts", 1, "total attempts including the first")

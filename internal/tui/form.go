@@ -50,13 +50,20 @@ type jobForm struct {
 	// an edit writes only the fields that differ from it.
 	editID string
 	orig   formValues
+	// pane is the Herdr pane a "pane" job prompts: the pane the TUI was opened from, or an
+	// edited job's own. "" when there is none, and the Kind toggle then has no pane option.
+	// toPane selects it; it implies agent.
+	pane   string
+	toPane bool
+	// session is the Herdr session the TUI runs in (HERDR_SESSION), "" for the default.
+	session string
 }
 
 // formValues are the job fields the form shows, as they are written: body is the command
 // or the prompt itself, even when the form shows an agent's prompt as "the name".
 type formValues struct {
-	name, body, schedule, cwd string
-	agent                     bool
+	name, body, schedule, cwd, pane string
+	agent                           bool
 }
 
 // jobAddedMsg reports the write, of a new job or of an edit (updated). On failure the form
@@ -97,12 +104,15 @@ func newEditForm(j *model.Resolved) *jobForm {
 		f.orig.body = strings.TrimSpace(p.Command)
 		shown = f.orig.body
 	case model.AgentPayload:
-		f.orig.agent, f.orig.body = true, strings.TrimSpace(p.Prompt)
+		f.orig.agent, f.orig.body, f.orig.pane = true, strings.TrimSpace(p.Prompt), p.Pane
 		if f.orig.body != f.orig.name {
 			shown = f.orig.body
 		}
 	}
 	f.agent = f.orig.agent
+	if f.orig.pane != "" {
+		f.pane, f.toPane = f.orig.pane, true
+	}
 	f.inputs[fieldName].SetValue(f.orig.name)
 	f.inputs[fieldBody].SetValue(shown)
 	f.inputs[fieldSchedule].SetValue(f.orig.schedule)
@@ -146,10 +156,42 @@ func defaultReminder(goos string) string {
 	return `notify-send -t 0 -a herdr-cron -- "$(basename "$PWD")" "$HERDR_CRON_JOB_NAME"`
 }
 
-// toggleKind switches shell ↔ agent. The default reminder is a shell command, so it leaves
-// with the shell kind and comes back with it, unless the user has typed their own text.
-func (f *jobForm) toggleKind() {
-	f.agent = !f.agent
+// formKind is the Kind toggle's position. kindPane is an agent job with agent.pane: the
+// prompt goes to an agent already open in a Herdr pane instead of a new one.
+type formKind int
+
+const (
+	kindShell formKind = iota
+	kindPane
+	kindAgent
+)
+
+func (f *jobForm) kind() formKind {
+	switch {
+	case !f.agent:
+		return kindShell
+	case f.toPane:
+		return kindPane
+	}
+	return kindAgent
+}
+
+// toggleKind moves the Kind toggle by step (+1 or -1) through shell, pane (when the form
+// has one) and agent. The default reminder is a shell command, so it leaves with the shell
+// kind and comes back with it, unless the user has typed their own text.
+func (f *jobForm) toggleKind(step int) {
+	kinds := []formKind{kindShell, kindPane, kindAgent}
+	if f.pane == "" {
+		kinds = []formKind{kindShell, kindAgent}
+	}
+	i := 0
+	for k, kind := range kinds {
+		if kind == f.kind() {
+			i = k
+		}
+	}
+	next := kinds[(i+step+len(kinds))%len(kinds)]
+	f.agent, f.toPane = next != kindShell, next == kindPane
 	body := f.value(fieldBody)
 	switch {
 	case f.agent && body == f.reminder:
@@ -218,8 +260,10 @@ func (f *jobForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, formResult) {
 	}
 	if f.focus == fieldKind {
 		switch msg.String() {
-		case "space", "left", "right", "h", "l":
-			f.toggleKind()
+		case "space", "right", "l":
+			f.toggleKind(+1)
+		case "left", "h":
+			f.toggleKind(-1)
 		}
 		return nil, formContinue
 	}
@@ -303,6 +347,13 @@ func (f *jobForm) edit() (config.Edit, error) {
 	} else {
 		e.Command = &body
 	}
+	if pane := f.targetPane(); pane != "" {
+		e.Pane = &pane
+		// The pane's session: a pane job defaults to "current", which is the daemon's own.
+		if f.session != "" {
+			e.Session = &f.session
+		}
+	}
 	return e, nil
 }
 
@@ -317,6 +368,12 @@ func (f *jobForm) changes(name, body string, schedule *string, cwd string) confi
 	if cwd != f.orig.cwd {
 		e.Cwd = &cwd
 	}
+	if pane := f.targetPane(); pane != f.orig.pane {
+		e.Pane = &pane
+		if pane != "" && f.session != "" {
+			e.Session = &f.session
+		}
+	}
 	if f.agent != f.orig.agent || body != f.orig.body {
 		if f.agent {
 			e.Prompt = &body
@@ -325,6 +382,14 @@ func (f *jobForm) changes(name, body string, schedule *string, cwd string) confi
 		}
 	}
 	return e
+}
+
+// targetPane is what agent.pane should hold: the pane for a pane job, "" otherwise.
+func (f *jobForm) targetPane() string {
+	if f.kind() == kindPane {
+		return f.pane
+	}
+	return ""
 }
 
 // schedulePreview is the line under the schedule field: what the typed expression means,
@@ -391,7 +456,11 @@ func (f *jobForm) view(width, height int) string {
 		}
 		return styleDim.Render("○ " + text)
 	}
-	kind := radio(!f.agent, "shell") + "  " + radio(f.agent, "agent")
+	kind := radio(f.kind() == kindShell, "shell") + "  "
+	if f.pane != "" {
+		kind += radio(f.kind() == kindPane, "pane "+f.pane) + "  "
+	}
+	kind += radio(f.kind() == kindAgent, "new agent")
 	// The hint is dropped rather than wrapped when the box is too narrow for it.
 	if hint := "   space/←→ to switch"; f.focus == fieldKind &&
 		formLabelWidth+lipgloss.Width(kind)+lipgloss.Width(hint) <= width {
@@ -480,6 +549,18 @@ func jobID(text string) string {
 // in, not the TUI's own. A plugin pane runs in the plugin root, so its cwd is useless;
 // herdr records the pane that had focus when this pane opened in HERDR_PLUGIN_CONTEXT_JSON.
 // Run as a plain `herdr-cron` in a shell, the process cwd is the right answer.
+// originPane is the Herdr pane that had focus when the TUI's pane opened, "" outside a
+// plugin pane (docs/spec/06-tui.md §2.5).
+func originPane(getenv func(string) string) string {
+	var ctx struct {
+		FocusedPaneID string `json:"focused_pane_id"`
+	}
+	if json.Unmarshal([]byte(getenv("HERDR_PLUGIN_CONTEXT_JSON")), &ctx) != nil {
+		return ""
+	}
+	return ctx.FocusedPaneID
+}
+
 func defaultCwd(getenv func(string) string, getwd func() (string, error)) string {
 	if raw := getenv("HERDR_PLUGIN_CONTEXT_JSON"); raw != "" {
 		var ctx struct {

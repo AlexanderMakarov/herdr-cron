@@ -289,6 +289,7 @@ agent:
   session: herdr-cron      # Herdr session name, or "current"
   worktree: false          # or a branch name
   wait_timeout: 45m
+  pane: w3:p2              # optional: prompt the agent already open in this pane
 ```
 
 | Field | Default | Rules |
@@ -297,9 +298,10 @@ agent:
 | `prompt` | — | REQUIRED, non-empty. A scheduler preamble is prepended; see §3.3. |
 | `capture` | `transcript` | `transcript` records `herdr agent read --source recent-unwrapped` output into the run log. `none` records only the outcome. |
 | `no_op_marker` | unset | When set and the captured transcript's final assistant text equals this marker exactly, the run's status is `no_op` rather than `success`. |
-| `session` | `herdr-cron` | Herdr session name. `current` means the session the daemon itself lives in. |
+| `session` | `herdr-cron`; `current` with `pane` | Herdr session name. `current` means the session the daemon itself lives in. |
 | `worktree` | `false` | `false` runs in `cwd`. A string creates/reuses a Herdr worktree on that branch and runs there. |
 | `wait_timeout` | job `timeout` | Passed to `agent prompt --wait --timeout`. |
+| `pane` | unset | A Herdr pane id (`herdr agent list`'s `pane_id`). When set, the run creates nothing: it types `prompt` into the agent already running in that pane, in `session`, without the preamble (§3.3), and succeeds once that agent starts working on it. `agent_kind`, `capture`, `no_op_marker`, `worktree` and `wait_timeout` do not apply. See `07-herdr-integration.md` §3.2. |
 
 The full execution sequence, its failure taxonomy, and the trust pre-flight are specified in
 [`07-herdr-integration.md`](07-herdr-integration.md). The domain-level contract here is only:
@@ -311,7 +313,9 @@ The full execution sequence, its failure taxonomy, and the trust pre-flight are 
 
 ### 3.3 The scheduler preamble
 
-Every `kind: agent` run has this prepended to the prompt, verbatim, before any user text:
+Every `kind: agent` run that starts its own agent has this prepended to the prompt, verbatim, before any
+user text. A run with `pane` (§3.2) does not: that agent belongs to someone who is watching it, and it is
+free to ask them.
 
 ```
 You are being run by herdr-cron on a schedule. There is no human watching this session.

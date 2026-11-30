@@ -19,6 +19,9 @@ Do not ask questions; if a required detail is missing, make the safest reasonabl
 or stop and explain what was missing. Do not wait for approval. When you are done, state the
 outcome in one line.`
 
+// newHerdrClient is herdr.New, replaced by tests with a stand-in binary.
+var newHerdrClient = herdr.New
+
 // agentOutcome carries what the classifier decided plus the Herdr coordinates to record.
 type agentOutcome struct {
 	status  model.Status
@@ -40,7 +43,7 @@ func executeAgent(ctx context.Context, job *model.Resolved, runID string, logFil
 
 	// Step 0: resolve the adapter and gate on its version.
 	session := herdr.ResolveSession(payload.Session)
-	client, err := herdr.New(session)
+	client, err := newHerdrClient(session)
 	if err != nil {
 		logf("herdr-cron: %v", err)
 		return agentOutcome{model.StatusFailure, "herdr_unavailable", err.Error(), nil}
@@ -48,6 +51,9 @@ func executeAgent(ctx context.Context, job *model.Resolved, runID string, logFil
 	if err := client.CheckVersion(ctx); err != nil {
 		logf("herdr-cron: %v", err)
 		return agentOutcome{model.StatusFailure, reasonFor(err), err.Error(), nil}
+	}
+	if payload.Pane != "" {
+		return promptPane(ctx, client, session, payload, logf)
 	}
 
 	// Step 3, before anything is created: an untrusted cwd costs one file read and
@@ -108,6 +114,56 @@ func executeAgent(ctx context.Context, job *model.Resolved, runID string, logFil
 		logf("herdr-cron: leaving pane %s open for inspection", pane.PaneID)
 	}
 	return out
+}
+
+// paneDeliveryTimeoutMS bounds the wait for a pane's agent to start working on the prompt.
+// Herdr itself fails an accepted prompt that changes nothing within 5 s
+// (agent_prompt_stalled); this only caps a wait that herdr would otherwise not end.
+const paneDeliveryTimeoutMS = 30000
+
+// promptPane types the prompt into an agent a human already has open in a Herdr pane
+// (docs/spec/07-herdr-integration.md §3.2). It creates nothing and closes nothing, and the
+// prompt goes without the preamble: someone is watching this agent, and it may ask them.
+// Success means delivered — the agent started working — not that its turn finished.
+func promptPane(ctx context.Context, client *herdr.Client, session string,
+	payload model.AgentPayload, logf func(string, ...any)) agentOutcome {
+
+	coords := &model.RunHerdr{Session: session, PaneID: payload.Pane}
+	fail := func(status model.Status, reason string, err error) agentOutcome {
+		logf("herdr-cron: %v", err)
+		return agentOutcome{status, reason, err.Error(), coords}
+	}
+	// Never start a server here: a pane in a session nobody is running is not on screen,
+	// and a fresh server would not have it anyway.
+	st, err := client.Status(ctx)
+	if err != nil {
+		return fail(model.StatusFailure, reasonFor(err), err)
+	}
+	if st.Server.Status != "running" {
+		return fail(model.StatusFailure, "herdr_unavailable",
+			fmt.Errorf("herdr session %s is not running", displaySession(session)))
+	}
+	agent, err := client.Get(ctx, payload.Pane)
+	if err != nil {
+		if herdr.Code(err) == "agent_not_found" {
+			return fail(model.StatusFailure, "agent_vanished",
+				fmt.Errorf("no agent in pane %s: the pane was closed or its agent exited", payload.Pane))
+		}
+		return fail(model.StatusFailure, reasonFor(err), err)
+	}
+	logf("herdr-cron: session=%s pane=%s agent=%s (%s)",
+		displaySession(session), payload.Pane, agent.Agent, agent.AgentStatus)
+
+	if _, err := client.PromptDelivered(ctx, payload.Pane, payload.Prompt, paneDeliveryTimeoutMS); err != nil {
+		status, reason := classifyPromptError(err)
+		return fail(status, reason, err)
+	}
+	note := fmt.Sprintf("prompt delivered to %s in pane %s", agent.Agent, payload.Pane)
+	if agent.AgentStatus == herdr.StatusWorking {
+		note += "; it was working, so the prompt waits behind its current turn"
+	}
+	logf("herdr-cron: %s", note)
+	return agentOutcome{model.StatusSuccess, "", note, coords}
 }
 
 func runAgent(ctx context.Context, client *herdr.Client, job *model.Resolved,
@@ -252,7 +308,7 @@ func classifyPromptError(err error) (model.Status, string) {
 		return model.StatusFailure, "agent_prompt_stalled"
 	case "timeout":
 		return model.StatusTimeout, "wait_timeout"
-	case "agent_not_running":
+	case "agent_not_running", "agent_not_found":
 		return model.StatusFailure, "agent_vanished"
 	case "pane_not_found":
 		return model.StatusFailure, "pane_lost"

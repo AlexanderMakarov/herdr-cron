@@ -111,7 +111,7 @@ func isStatusLine(s string) bool {
 // AgentName derives a Herdr agent alias from a job id. Herdr names must match
 // [a-z][a-z0-9_-]{0,31}; job ids are up to 128 bytes and may contain '.', which that
 // grammar forbids, so the derivation is lossy and deterministic
-// (docs/spec/07-herdr-integration.md §3.1).
+// (docs/spec/07-herdr-integration.md §3.2).
 func AgentName(jobID, runID string) string {
 	slug := slugify(jobID)
 	if len(slug) <= 27 {

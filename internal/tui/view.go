@@ -246,6 +246,9 @@ func detailText(v JobView) string {
 	kind := string(j.Kind)
 	if p, ok := j.Payload.(model.AgentPayload); ok {
 		kind = fmt.Sprintf("agent (%s) · session %s", p.AgentKind, p.Session)
+		if p.Pane != "" {
+			kind = fmt.Sprintf("agent in pane %s · session %s", p.Pane, p.Session)
+		}
 	}
 	line("kind", kind)
 	line("schedule", v.ScheduleText()+"  "+j.Schedule.Timezone)

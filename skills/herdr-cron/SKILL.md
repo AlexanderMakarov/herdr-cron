@@ -146,6 +146,9 @@ anything; `--paused` authors a job that does not start firing yet.
 
 - They run in the Herdr session named `herdr-cron` by default. Override with `--session` only
   when the user asks for a specific session.
+- To prompt an agent the user already has open, so they see the result, pass `--pane <pane_id>`
+  (from `herdr agent list`). That run creates nothing, sends the prompt without the preamble, and
+  succeeds once the agent starts working on it.
 - A scheduler preamble is prepended to every prompt, telling the agent no human is watching and
   not to ask questions. Write the prompt assuming that preamble is there.
 - Give the job a `--no-op-marker` when "ran and correctly did nothing" is a likely outcome; the
