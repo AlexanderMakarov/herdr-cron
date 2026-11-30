@@ -292,23 +292,30 @@ which also drops them from the help bar, since `key.Binding.Enabled()` is false 
 
 ### 2.5 New-job form
 
-`n` on screen 1 composes a form over the screen, the way the modal does (§2.4). Fields, in tab order: **Name**
-(optional), **Kind** (`shell` | `agent`, a toggle switched with `space`, `←`/`→`, `h`/`l` only while it has focus),
-**Command** or **Prompt** (the label follows Kind), **Schedule**, **Cwd**.
+`n` on screen 1 composes a form over the screen, the way the modal does (§2.4), as wide as the terminal allows
+(two columns of margin a side). Fields, in tab order: **Name** (optional), **Kind** (`shell` | `agent`, a toggle
+switched with `space`, `←`/`→`, `h`/`l` only while it has focus), **Command** or **Prompt** (the label follows
+Kind), **Schedule**, **Cwd**.
+
+- Name and Command/Prompt soft-wrap and grow with their text (up to 3 and 8 rows), so the whole text is visible;
+  Schedule and Cwd are one row and scroll. Command/Prompt is multi-line: `enter` inserts a newline there, and
+  `↑`/`↓` move between its rows, leaving the field from its first and last row. Name is one logical line: `enter`
+  moves on, and a pasted newline becomes a space.
 
 - The line under Schedule is `schedule.Resolve` applied as the user types: `→ once, <when> (in <d>)`,
   `→ repeats; next <when> (in <d>)`, or the parse error. It is the same function `job add --schedule` uses, so a
   relative instant is stored as the absolute one shown, and a past instant is refused before anything is written.
 - For `kind: shell`, Command starts pre-filled with a reminder that stays until clicked, titled with the job's
-  directory and showing `$HERDR_CRON_JOB_NAME` (`03-job-model.md`): `notify-send -u critical -t 0 …` on Linux and
+  directory and showing `$HERDR_CRON_JOB_NAME` (`03-job-model.md`): `notify-send -t 0 …` on Linux and
   the BSDs, an `osascript` `display alert` on macOS, nothing on Windows. Name + Schedule + save is then a complete
   reminder, so while the command is the untouched default, Name is required. Switching Kind to `agent` clears an
   untouched default and switching back restores it; typed text is never replaced. `ctrl+u` clears a field.
 - Cwd starts as the Herdr pane that had focus when the TUI's pane opened: `focused_pane_cwd`, then
   `workspace_cwd`, from `HERDR_PLUGIN_CONTEXT_JSON`. A plugin pane's own cwd is the plugin root (observed on Herdr
   0.8.2), so it is never used; outside a plugin pane the process cwd is.
-- `tab`/`↓` and `shift+tab`/`↑` move between fields; `enter` advances and saves on the last field; `ctrl+s` saves
-  from any field; `esc` and `ctrl+c` cancel. Every other key is text, `q` and `?` included.
+- `tab`/`shift+tab` move between fields, as do `↓`/`↑` outside a multi-line field; `enter` outside
+  Command/Prompt advances and saves on the last field; `ctrl+s` saves from any field; `esc` and `ctrl+c` cancel.
+  Every other key is text, `q` and `?` included.
 - The write is `config.Apply(config.AddJobWithFreeID)` — the `job add` path — so there is still one YAML writer
   (§1.2). The id is the name, or the command/prompt when there is no name, reduced to `[a-z0-9-]` and 40
   characters (`job` when nothing survives); a taken id gets `-2`, `-3`, … chosen under the `jobs.yaml` lock.

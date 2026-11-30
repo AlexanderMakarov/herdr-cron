@@ -9,6 +9,8 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/huketo/herdr-cron/internal/config"
 	"github.com/huketo/herdr-cron/internal/model"
@@ -266,22 +268,96 @@ func TestDefaultReminderUsesTheEnvironmentNotInterpolation(t *testing.T) {
 	}
 }
 
-// A value longer than its field (the pre-filled reminder is) must scroll inside the field,
-// not wrap onto a second row of the form.
-func TestNewJobFormLongValuesStayOnOneRow(t *testing.T) {
-	m := newSized(t, 110, 32)
+// Free text wraps inside its field, under its own column, and never past the frame; a
+// one-row field (cwd) scrolls instead of wrapping.
+func TestNewJobFormWrapsFreeTextInsideItsField(t *testing.T) {
+	m := newSized(t, 110, 40)
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
-	m.form.inputs[fieldBody].SetValue(strings.Repeat("long command ", 20))
-	lines := strings.Split(m.View().Content, "\n")
-	for i, line := range lines {
-		if strings.Contains(line, "Command ") {
-			if i+1 >= len(lines) || !strings.Contains(lines[i+1], "Schedule") {
-				t.Fatalf("the command wrapped; the row after it is %q", lines[i+1])
-			}
-			return
+	long := strings.TrimSpace(strings.Repeat("long command ", 20))
+	m.form.inputs[fieldBody].SetValue(long)
+	m.form.inputs[fieldCwd].SetValue("/" + strings.Repeat("deep/", 40))
+	frame := m.View().Content
+
+	for i, line := range strings.Split(frame, "\n") {
+		if w := lipgloss.Width(line); w > 110 {
+			t.Errorf("line %d is %d cells, wider than the terminal", i, w)
 		}
 	}
-	t.Fatal("no Command row in the frame")
+	plain := ansi.Strip(frame)
+	lines := strings.Split(plain, "\n")
+	// The command's rows run from its label to the schedule's; their words, in order, must
+	// be the whole command.
+	var words []string
+	in := false
+	for _, line := range lines {
+		switch {
+		case strings.Contains(line, "Schedule  "): // the padded label, not the hint's words
+			in = false
+		case strings.Contains(line, "Command  "):
+			in = true
+			line = line[strings.Index(line, "Command  ")+len("Command  "):]
+		}
+		if in {
+			words = append(words, strings.Fields(strings.ReplaceAll(line, "│", " "))...)
+		}
+	}
+	if got := strings.Join(words, " "); got != long {
+		t.Errorf("the command field shows %q, want all of it", got)
+	}
+	var cwdRows int
+	for i, line := range lines {
+		if strings.Contains(line, "Cwd ") {
+			cwdRows++
+			if !strings.Contains(lines[i+1], "│") || strings.Contains(lines[i+1], "deep/") {
+				t.Errorf("the cwd wrapped onto %q", lines[i+1])
+			}
+		}
+	}
+	if cwdRows != 1 {
+		t.Errorf("found %d Cwd rows", cwdRows)
+	}
+}
+
+func TestNewJobFormEnterInCommandIsANewLine(t *testing.T) {
+	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{"focused_pane_cwd":"`+t.TempDir()+`"}`)
+	m := newSized(t, 110, 40)
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
+	m = typeText(t, m, "Two steps")
+	m, _ = press(t, m, keyEnter) // name: enter moves on
+	if m.form.focus != fieldKind {
+		t.Fatalf("enter in Name went to field %d, want Kind", m.form.focus)
+	}
+	m, _ = press(t, m, keyTab)
+	m, _ = press(t, m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl})
+	m = typeText(t, m, "make build")
+	m, _ = press(t, m, keyEnter) // command: enter is a newline
+	m = typeText(t, m, "make test")
+	if m.form.focus != fieldBody {
+		t.Fatalf("enter in Command left the field")
+	}
+	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp}) // row 2 → row 1, still in Command
+	if m.form.focus != fieldBody {
+		t.Fatal("↑ on the second row left the field")
+	}
+	m, _ = press(t, m, tea.KeyPressMsg{Code: tea.KeyUp}) // first row: leaves
+	if m.form.focus != fieldKind {
+		t.Fatalf("↑ on the first row went to field %d, want Kind", m.form.focus)
+	}
+	m.form.inputs[fieldSchedule].SetValue("+1h")
+	m, cmd := press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
+	m = submit(t, m, cmd)
+	j := loadJob(t, m, "two-steps")
+	if p, ok := j.Payload.(model.ShellPayload); !ok || p.Command != "make build\nmake test" {
+		t.Errorf("payload = %#v, want both lines", j.Payload)
+	}
+}
+
+func TestNewJobFormNameIsOneLine(t *testing.T) {
+	f := newJobForm("/tmp")
+	f.inputs[fieldName].SetValue("pasted\n  over\nlines")
+	if got := f.value(fieldName); got != "pasted over lines" {
+		t.Fatalf("name = %q", got)
+	}
 }
 
 func TestNewJobFormRefusesAPastInstant(t *testing.T) {

@@ -676,7 +676,9 @@ func (m *Model) renderModal(screen string, rects []hitRect) (string, []hitRect) 
 // renderForm composites the new-job form over the screen, the same way as renderModal.
 // The scrim rectangle swallows clicks outside the box.
 func (m *Model) renderForm(screen string, rects []hitRect) (string, []hitRect) {
-	w := minInt(80, maxInt(30, m.width-4))
+	// As wide as the terminal allows: the free-text fields wrap, so width is what keeps a
+	// command or a prompt short in rows.
+	w := maxInt(30, m.width-4)
 	rendered := styleFocused.Width(w).Padding(0, 1).Render(m.form.view(w - 4))
 
 	x := maxInt(0, (m.width-lipgloss.Width(rendered))/2)
