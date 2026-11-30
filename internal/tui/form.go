@@ -1,0 +1,339 @@
+package tui
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+
+	"github.com/huketo/herdr-cron/internal/config"
+	"github.com/huketo/herdr-cron/internal/schedule"
+)
+
+// The new-job form: a keyboard-only modal over the job list that writes through
+// config.AddJob, the same path `herdr-cron job add` takes, so there is still exactly one
+// YAML writer (docs/spec/06-tui.md §1.2).
+
+type formField int
+
+const (
+	fieldName formField = iota
+	fieldKind
+	fieldBody // the command for kind: shell, the prompt for kind: agent
+	fieldSchedule
+	fieldCwd
+	fieldCount
+)
+
+const formLabelWidth = 10
+
+type jobForm struct {
+	inputs [fieldCount]textinput.Model // fieldKind's slot is unused: it is a toggle
+	agent  bool
+	focus  formField
+	err    string
+	saving bool
+	now    func() time.Time
+}
+
+// jobAddedMsg reports the write. On failure the form stays open with what was typed.
+type jobAddedMsg struct {
+	id  string
+	err error
+}
+
+func newJobForm(cwd string) *jobForm {
+	f := &jobForm{now: time.Now}
+	for i := range f.inputs {
+		in := textinput.New()
+		in.Prompt = ""
+		f.inputs[i] = in
+	}
+	f.inputs[fieldName].Placeholder = "optional; also becomes the job id"
+	f.inputs[fieldSchedule].Placeholder = "+2h, 30m, 0 9 * * 1-5, 2026-12-24T18:00:00+09:00"
+	f.inputs[fieldCwd].SetValue(cwd)
+	f.setBodyPlaceholder()
+	return f
+}
+
+func (f *jobForm) setBodyPlaceholder() {
+	if f.agent {
+		f.inputs[fieldBody].Placeholder = "prompt sent to a fresh agent"
+	} else {
+		f.inputs[fieldBody].Placeholder = "shell command, run with /bin/sh -c"
+	}
+}
+
+func (f *jobForm) init() tea.Cmd { return f.inputs[f.focus].Focus() }
+
+// setFocus moves the cursor between fields; only one input is focused at a time.
+func (f *jobForm) setFocus(to formField) tea.Cmd {
+	f.inputs[f.focus].Blur()
+	f.focus = (to + fieldCount) % fieldCount
+	if f.focus == fieldKind {
+		return nil
+	}
+	return f.inputs[f.focus].Focus()
+}
+
+// formResult is what one key press asks the Model to do.
+type formResult int
+
+const (
+	formContinue formResult = iota
+	formSubmit
+	formCancel
+)
+
+func (f *jobForm) handleKey(msg tea.KeyPressMsg) (tea.Cmd, formResult) {
+	switch msg.String() {
+	case "esc", "ctrl+c":
+		return nil, formCancel
+	case "ctrl+s":
+		return nil, formSubmit
+	case "tab", "down":
+		return f.setFocus(f.focus + 1), formContinue
+	case "shift+tab", "up":
+		return f.setFocus(f.focus - 1), formContinue
+	case "enter":
+		if f.focus == fieldCount-1 {
+			return nil, formSubmit
+		}
+		return f.setFocus(f.focus + 1), formContinue
+	}
+	if f.focus == fieldKind {
+		switch msg.String() {
+		case "space", "left", "right", "h", "l":
+			f.agent = !f.agent
+			f.setBodyPlaceholder()
+		}
+		return nil, formContinue
+	}
+	return f.forward(msg), formContinue
+}
+
+// forward hands any other message (typing, paste, cursor blink) to the focused input.
+func (f *jobForm) forward(msg tea.Msg) tea.Cmd {
+	if f.focus == fieldKind {
+		return nil
+	}
+	var cmd tea.Cmd
+	f.inputs[f.focus], cmd = f.inputs[f.focus].Update(msg)
+	// Only an edit dismisses the error. The cursor blink arrives here too, twice a
+	// second, and clearing on it hid every error before it could be read.
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.PasteMsg:
+		f.err = ""
+	}
+	return cmd
+}
+
+func (f *jobForm) value(field formField) string {
+	return strings.TrimSpace(f.inputs[field].Value())
+}
+
+// edit validates the form and builds the config.Edit to write. Its ID is only a base:
+// config.AddJobWithFreeID makes it unique under the jobs.yaml lock.
+func (f *jobForm) edit() (config.Edit, error) {
+	body := f.value(fieldBody)
+	if body == "" {
+		if f.agent {
+			return config.Edit{}, errors.New("prompt is required")
+		}
+		return config.Edit{}, errors.New("command is required")
+	}
+	expr := f.value(fieldSchedule)
+	if expr == "" {
+		return config.Edit{}, errors.New("schedule is required")
+	}
+	r, err := schedule.Resolve(expr, f.now(), time.Local)
+	if err != nil {
+		return config.Edit{}, err
+	}
+	if r.Invalid != nil {
+		return config.Edit{}, r.Invalid
+	}
+	cwd := f.value(fieldCwd)
+	if cwd == "" {
+		return config.Edit{}, errors.New("cwd is required")
+	}
+
+	name := f.value(fieldName)
+	idSource := name
+	if idSource == "" {
+		idSource = body
+	}
+	e := config.Edit{ID: jobID(idSource), Schedule: &r.Stored, Cwd: &cwd}
+	if name != "" {
+		e.Name = &name
+	}
+	if f.agent {
+		e.Prompt = &body
+	} else {
+		e.Command = &body
+	}
+	return e, nil
+}
+
+// schedulePreview is the line under the schedule field: what the typed expression means,
+// so a schedule that would never fire is visible before it is written.
+//
+// The text is cut to w before it is styled: cutting a styled string would drop the
+// trailing reset and bleed the colour into the rest of the frame.
+func (f *jobForm) schedulePreview(w int) string {
+	expr := f.value(fieldSchedule)
+	if expr == "" {
+		return styleDim.Render(truncate("once: +2h or an instant · repeat: 30m or cron", w))
+	}
+	now := f.now()
+	r, err := schedule.Resolve(expr, now, time.Local)
+	switch {
+	case err != nil:
+		return styleBad.Render(truncate(err.Error(), w))
+	case r.Invalid != nil:
+		return styleBad.Render(truncate(r.Invalid.Error(), w))
+	case r.Next.IsZero():
+		return styleWarn.Render("never fires")
+	}
+	when := r.Next.Local().Format("Mon 02 Jan 15:04")
+	in := humanDuration(r.Next.Sub(now))
+	text := fmt.Sprintf("→ repeats; next %s (in %s)", when, in)
+	if r.Form == schedule.FormAt {
+		text = fmt.Sprintf("→ once, %s (in %s)", when, in)
+	}
+	return styleOK.Render(truncate(text, w))
+}
+
+func (f *jobForm) view(width int) string {
+	inputWidth := maxInt(10, width-formLabelWidth-4)
+	label := func(field formField, text string) string {
+		st := styleDim
+		if f.focus == field {
+			st = styleInfo
+		}
+		return st.Render(pad(text, formLabelWidth))
+	}
+	input := func(field formField) string {
+		f.inputs[field].SetWidth(inputWidth)
+		return f.inputs[field].View()
+	}
+	radio := func(on bool, text string) string {
+		if on {
+			return styleOK.Render("● " + text)
+		}
+		return styleDim.Render("○ " + text)
+	}
+	kind := radio(!f.agent, "shell") + "  " + radio(f.agent, "agent")
+	// The hint is dropped rather than wrapped when the box is too narrow for it.
+	if hint := "   space/←→ to switch"; f.focus == fieldKind &&
+		formLabelWidth+lipgloss.Width(kind)+lipgloss.Width(hint) <= width {
+		kind += styleDim.Render(hint)
+	}
+	bodyLabel := "Command"
+	if f.agent {
+		bodyLabel = "Prompt"
+	}
+
+	rows := []string{
+		styleHeader.Render("New job"), "",
+		label(fieldName, "Name") + input(fieldName),
+		label(fieldKind, "Kind") + kind,
+		label(fieldBody, bodyLabel) + input(fieldBody),
+		label(fieldSchedule, "Schedule") + input(fieldSchedule),
+		pad("", formLabelWidth) + f.schedulePreview(inputWidth),
+		label(fieldCwd, "Cwd") + input(fieldCwd),
+		"",
+	}
+	switch {
+	case f.saving:
+		rows = append(rows, styleInfo.Render("saving…"))
+	case f.err != "":
+		rows = append(rows, styleBad.Render(truncate("✗ "+f.err, width)))
+	default:
+		rows = append(rows, "")
+	}
+	rows = append(rows,
+		lipgloss.JoinHorizontal(lipgloss.Top,
+			styleButton.Render("save ctrl+s"), " ", styleButton.Render("cancel esc")),
+		styleDim.Render(truncate("tab/↑↓ field · enter next (saves on Cwd)", width)))
+	return lipgloss.JoinVertical(lipgloss.Left, rows...)
+}
+
+// humanDuration renders "2h", "1h30m", "3d 4h", "45m" — time.Duration's own "2h0m0s"
+// is noise in a one-line preview.
+func humanDuration(d time.Duration) string {
+	d = d.Round(time.Minute)
+	if d < time.Minute {
+		return "<1m"
+	}
+	days, d := d/(24*time.Hour), d%(24*time.Hour)
+	hours, mins := d/time.Hour, (d%time.Hour)/time.Minute
+	switch {
+	case days > 0 && hours > 0:
+		return fmt.Sprintf("%dd %dh", days, hours)
+	case days > 0:
+		return fmt.Sprintf("%dd", days)
+	case hours > 0 && mins > 0:
+		return fmt.Sprintf("%dh%dm", hours, mins)
+	case hours > 0:
+		return fmt.Sprintf("%dh", hours)
+	}
+	return fmt.Sprintf("%dm", mins)
+}
+
+// jobID derives a valid job id (^[a-z0-9][a-z0-9._-]{0,127}$) from free text. It is kept
+// to 40 characters so the -N suffix config.AddJobWithFreeID may add always fits.
+func jobID(text string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(text) {
+		if b.Len() >= 40 {
+			break
+		}
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' {
+			b.WriteRune(r)
+			dash = false
+		} else if b.Len() > 0 && !dash {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	if id := strings.TrimRight(b.String(), "-"); id != "" {
+		return id
+	}
+	return "job"
+}
+
+// defaultCwd is the directory the new-job form starts with: the herdr pane the user was
+// in, not the TUI's own. A plugin pane runs in the plugin root, so its cwd is useless;
+// herdr records the pane that had focus when this pane opened in HERDR_PLUGIN_CONTEXT_JSON.
+// Run as a plain `herdr-cron` in a shell, the process cwd is the right answer.
+func defaultCwd(getenv func(string) string, getwd func() (string, error)) string {
+	if raw := getenv("HERDR_PLUGIN_CONTEXT_JSON"); raw != "" {
+		var ctx struct {
+			FocusedPaneCwd string `json:"focused_pane_cwd"`
+			WorkspaceCwd   string `json:"workspace_cwd"`
+		}
+		if json.Unmarshal([]byte(raw), &ctx) == nil {
+			if ctx.FocusedPaneCwd != "" {
+				return ctx.FocusedPaneCwd
+			}
+			if ctx.WorkspaceCwd != "" {
+				return ctx.WorkspaceCwd
+			}
+		}
+	}
+	if wd, err := getwd(); err == nil && wd != "" && wd != getenv("HERDR_PLUGIN_ROOT") {
+		return wd
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		return home
+	}
+	return ""
+}

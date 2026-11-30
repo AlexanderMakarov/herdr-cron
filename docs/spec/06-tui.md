@@ -290,6 +290,27 @@ While a modal is open the underlying screen's bindings MUST be disabled with `ke
 which also drops them from the help bar, since `key.Binding.Enabled()` is false for them
 (`[BB key/key.go:103-108]`). `MouseMode` is the one exception (§6.2).
 
+### 2.5 New-job form
+
+`n` on screen 1 composes a form over the screen, the way the modal does (§2.4). Fields, in tab order: **Name**
+(optional), **Kind** (`shell` | `agent`, a toggle switched with `space`, `←`/`→`, `h`/`l` only while it has focus),
+**Command** or **Prompt** (the label follows Kind), **Schedule**, **Cwd**.
+
+- The line under Schedule is `schedule.Resolve` applied as the user types: `→ once, <when> (in <d>)`,
+  `→ repeats; next <when> (in <d>)`, or the parse error. It is the same function `job add --schedule` uses, so a
+  relative instant is stored as the absolute one shown, and a past instant is refused before anything is written.
+- Cwd starts as the Herdr pane that had focus when the TUI's pane opened: `focused_pane_cwd`, then
+  `workspace_cwd`, from `HERDR_PLUGIN_CONTEXT_JSON`. A plugin pane's own cwd is the plugin root (observed on Herdr
+  0.8.2), so it is never used; outside a plugin pane the process cwd is.
+- `tab`/`↓` and `shift+tab`/`↑` move between fields; `enter` advances and saves on the last field; `ctrl+s` saves
+  from any field; `esc` and `ctrl+c` cancel. Every other key is text, `q` and `?` included.
+- The write is `config.Apply(config.AddJobWithFreeID)` — the `job add` path — so there is still one YAML writer
+  (§1.2). The id is the name, or the command/prompt when there is no name, reduced to `[a-z0-9-]` and 40
+  characters (`job` when nothing survives); a taken id gets `-2`, `-3`, … chosen under the `jobs.yaml` lock.
+- On any error the form stays open with what was typed and the error above its buttons. Only an edit (a key press
+  or paste) dismisses the error; the inputs' cursor-blink messages reach the form too and MUST NOT.
+- Mouse events are ignored while the form is open, so a stray click cannot discard typed text.
+
 ## 3. Message vocabulary
 
 `tea.Msg` is an alias for `uv.Event`, not a struct, and `tea.Cmd` is `func() tea.Msg` ([R] §1.1).
@@ -462,6 +483,7 @@ One `KeyMap` struct of `key.Binding` values built with
 | `RunNow` | `r` | `r run now` | 1, 2, 3 | click `row.<id>.run` / `btn.job.run` / `btn.rerun` |
 | `Cancel` | `x` | `x cancel run` | 1, 2, 3 | — (destructive; no button) |
 | `Delete` | `d` | `d delete` | 2 | click `btn.job.delete` |
+| `NewJob` | `n` | `n new job` | 1 | — (the form is keyboard-only, §2.5) |
 | `Copy` / `Follow` | `y` / `F` | `y copy · F follow` | 3 | click `btn.copy` / — |
 | `Filter` / `Reload` | `/` / `ctrl+r` | `/ filter · ctrl+r reload` | 1 / 1, 2, 3 | click the filter field / — |
 | `MouseMode` | `m` | `m mouse: on` / `m mouse: off` | all | click `hdr.mouse`, only while mouse is on (§6.2) |
@@ -657,6 +679,10 @@ including tmux with `set -g mouse off`.
   has pressed at least one key, the footer MUST append `mouse: no events (m to retry)` — a hint,
   never a mode change. The manifest entry MUST document the toggle key and the variable, because a
   user whose pane swallows mouse events has no clickable way to learn either (§6.2).
+
+**Opening the pane from a key.** Herdr keybindings name actions, not panes, so the manifest's `open` action runs
+`herdr-cron open-tui` (`05-cli.md` §3.4). Herdr records the pane that had focus in the new pane's
+`HERDR_PLUGIN_CONTEXT_JSON`, which is where the new-job form's default cwd comes from (§2.5).
 
 ## 10. Open points
 
