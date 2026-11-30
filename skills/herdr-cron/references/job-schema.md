@@ -50,7 +50,7 @@ jobs:
       session: herdr-cron       # a Herdr session name, or "current"
       worktree: false           # false, or a branch name
       wait_timeout: 45m
-      # pane: w3:p2             # instead: prompt the agent already open in this pane
+      # pane: w3:p2             # instead: prompt the agent already open in this pane (needs cwd)
 
     cwd: ~/src/herdr            # expanded, must be absolute
     env:                        # shell jobs also get HERDR_CRON_JOB_ID, HERDR_CRON_JOB_NAME

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/huketo/herdr-cron/internal/herdr"
@@ -53,7 +54,7 @@ func executeAgent(ctx context.Context, job *model.Resolved, runID string, logFil
 		return agentOutcome{model.StatusFailure, reasonFor(err), err.Error(), nil}
 	}
 	if payload.Pane != "" {
-		return promptPane(ctx, client, session, payload, logf)
+		return promptPane(ctx, client, session, job.Cwd, payload, logf)
 	}
 
 	// Step 3, before anything is created: an untrusted cwd costs one file read and
@@ -125,7 +126,7 @@ const paneDeliveryTimeoutMS = 30000
 // (docs/spec/07-herdr-integration.md §3.2). It creates nothing and closes nothing, and the
 // prompt goes without the preamble: someone is watching this agent, and it may ask them.
 // Success means delivered — the agent started working — not that its turn finished.
-func promptPane(ctx context.Context, client *herdr.Client, session string,
+func promptPane(ctx context.Context, client *herdr.Client, session, cwd string,
 	payload model.AgentPayload, logf func(string, ...any)) agentOutcome {
 
 	coords := &model.RunHerdr{Session: session, PaneID: payload.Pane}
@@ -153,6 +154,13 @@ func promptPane(ctx context.Context, client *herdr.Client, session string,
 	}
 	logf("herdr-cron: session=%s pane=%s agent=%s (%s)",
 		displaySession(session), payload.Pane, agent.Agent, agent.AgentStatus)
+	// Herdr hands a closed pane's id to a new pane after a server restart, so the id alone
+	// may now name another project's agent. The job's cwd is what identifies the pane.
+	if !sameDir(cwd, agent.Cwd) && !sameDir(cwd, agent.ForegroundCwd) {
+		return fail(model.StatusFailure, "pane_lost", fmt.Errorf(
+			"pane %s now runs %s in %s, not in the job's cwd %s; it was closed and its id reused",
+			payload.Pane, agent.Agent, liveDir(agent), cwd))
+	}
 
 	if _, err := client.PromptDelivered(ctx, payload.Pane, payload.Prompt, paneDeliveryTimeoutMS); err != nil {
 		status, reason := classifyPromptError(err)
@@ -345,4 +353,27 @@ func displaySession(s string) string {
 		return "(default)"
 	}
 	return s
+}
+
+// liveDir is where the pane's agent works now: its foreground directory, else its launch one.
+func liveDir(a herdr.Agent) string {
+	if a.ForegroundCwd != "" {
+		return a.ForegroundCwd
+	}
+	return a.Cwd
+}
+
+// sameDir reports whether two directories are the same, after cleaning and, where both
+// exist, resolving symlinks (macOS's /tmp is /private/tmp).
+func sameDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	a, b = filepath.Clean(a), filepath.Clean(b)
+	if a == b {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(a)
+	rb, errB := filepath.EvalSymlinks(b)
+	return errA == nil && errB == nil && ra == rb
 }

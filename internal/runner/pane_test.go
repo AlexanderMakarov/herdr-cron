@@ -56,7 +56,7 @@ exit "$(cat "$d/$v.exit" 2>/dev/null || echo 0)"
 
 const (
 	statusRunning = `{"client":{"version":"0.8.2"},"server":{"status":"running","running":true,"version":"0.8.2","compatible":true}}`
-	agentIdle     = `{"id":"cli:agent:get","result":{"type":"agent","agent":{"agent":"claude","agent_status":"idle","pane_id":"wF:p1"}}}`
+	agentIdle     = `{"id":"cli:agent:get","result":{"type":"agent","agent":{"agent":"claude","agent_status":"idle","cwd":"/tmp","foreground_cwd":"/tmp","pane_id":"wF:p1"}}}`
 	promptOK      = `{"id":"cli:agent:prompt","result":{"type":"agent","agent":{"agent":"claude","agent_status":"working","pane_id":"wF:p1"}}}`
 )
 
@@ -118,6 +118,10 @@ func TestPanePromptFailures(t *testing.T) {
 			"status": {statusRunning, "", ""},
 			"get":    {"", `{"error":{"code":"agent_not_found","message":"agent target wF:p1 not found"}}`, "1"},
 		}, model.StatusFailure, "agent_vanished"},
+		{"pane id reused by another project", map[string][3]string{
+			"status": {statusRunning, "", ""},
+			"get":    {`{"id":"cli:agent:get","result":{"type":"agent","agent":{"agent":"claude","agent_status":"idle","cwd":"/opt/other","foreground_cwd":"/opt/other","pane_id":"wF:p1"}}}`, "", ""},
+		}, model.StatusFailure, "pane_lost"},
 		{"agent waiting on a dialog", map[string][3]string{
 			"status": {statusRunning, "", ""},
 			"get":    {agentIdle, "", ""},
@@ -137,11 +141,29 @@ func TestPanePromptFailures(t *testing.T) {
 				t.Fatalf("got %s/%s, want %s/%s\n%s", out.status, out.reason, c.status, c.reason, log.String())
 			}
 			for _, call := range calls(t, dir) {
+				if c.reason == "pane_lost" && strings.HasPrefix(call, "agent prompt") {
+					t.Errorf("prompted an agent outside the job's cwd: %q", call)
+				}
 				// A human's session is never started, and their pane never closed.
 				if strings.HasPrefix(call, "server") || strings.Contains(call, "pane close") {
 					t.Errorf("unexpected herdr call %q", call)
 				}
 			}
 		})
+	}
+}
+
+// The agent's launch directory may differ from its live one (an agent started after a cd):
+// either matching the job's cwd identifies the pane.
+func TestPanePromptAcceptsTheForegroundCwd(t *testing.T) {
+	t.Setenv("HERDR_SESSION", "")
+	paneHerdr(t, map[string][3]string{
+		"status": {statusRunning, "", ""},
+		"get":    {`{"id":"cli:agent:get","result":{"type":"agent","agent":{"agent":"claude","agent_status":"idle","cwd":"/home/u","foreground_cwd":"/tmp/","pane_id":"wF:p1"}}}`, "", ""},
+		"prompt": {promptOK, "", ""},
+	})
+	var log bytes.Buffer
+	if out := executeAgent(context.Background(), paneJob(), "ping-1", &log); out.status != model.StatusSuccess {
+		t.Fatalf("status %s (%s): %s\n%s", out.status, out.reason, out.excerpt, log.String())
 	}
 }

@@ -280,8 +280,13 @@ func resolve(j *model.Job, d *model.Defaults) (*model.Resolved, []Issue, []Issue
 			// A pane target lives in the human's session, so that is its default; a new
 			// agent defaults to herdr-cron's own (docs/spec/07-herdr-integration.md §3.2).
 			session := "herdr-cron"
-			if j.Agent.Pane != "" {
+			if strings.TrimSpace(j.Agent.Pane) != "" {
 				session = "current"
+				// Herdr reuses a closed pane's id after a restart; the cwd is how a run
+				// recognises its pane (docs/spec/07-herdr-integration.md §3.2).
+				if strings.TrimSpace(j.Cwd) == "" {
+					bad("cwd", "required when agent.pane is set: a run checks that the pane's agent works in it")
+				}
 			}
 			p := model.AgentPayload{
 				AgentKind:  firstNonEmpty(j.Agent.AgentKind, "claude"),

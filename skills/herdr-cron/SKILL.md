@@ -148,7 +148,9 @@ anything; `--paused` authors a job that does not start firing yet.
   when the user asks for a specific session.
 - To prompt an agent the user already has open, so they see the result, pass `--pane <pane_id>`
   (from `herdr agent list`). That run creates nothing, sends the prompt without the preamble, and
-  succeeds once the agent starts working on it.
+  succeeds once the agent starts working on it. `--cwd` is required and must be that agent's
+  directory: Herdr reuses a closed pane's id after a restart, so a run whose pane's agent works
+  elsewhere fails as `pane_lost` instead of prompting it.
 - A scheduler preamble is prepended to every prompt, telling the agent no human is watching and
   not to ask questions. Write the prompt assuming that preamble is there.
 - Give the job a `--no-op-marker` when "ran and correctly did nothing" is a likely outcome; the

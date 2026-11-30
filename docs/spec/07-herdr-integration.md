@@ -313,7 +313,10 @@ The sequence replaces steps 1–10:
    would see it.
 2. **Find the agent.** `herdr agent get <pane>` (a pane id is a valid agent target). `agent_not_found`, which
    means the pane was closed or its agent exited → `failure` / `agent_vanished`. herdr-cron never types into a
-   pane that is not running an agent: there it would be a shell command.
+   pane that is not running an agent: there it would be a shell command. The agent's `cwd` or `foreground_cwd` MUST
+   equal the job's `cwd`; otherwise → `failure` / `pane_lost`, and nothing is sent. Herdr hands a closed pane's
+   id to a new pane after a server restart (measured on 0.9.5: `w2:p1` closed, server restarted, the next
+   workspace was `w2:p1` again), so the id alone may name another project's agent.
 3. **Deliver.** `herdr agent prompt <pane> <prompt> --wait --until working --timeout 30000`. The prompt is
    sent as written: no preamble (`03-job-model.md` §3.3). Waiting for `working` proves delivery, not
    completion. The human's turn with their agent may go on as long as they like, and its transcript is

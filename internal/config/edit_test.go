@@ -195,6 +195,7 @@ jobs:
     schedule: { cron: "0 9 * * *" }
     kind: agent
     agent: { prompt: hello }
+    cwd: '`+t.TempDir()+`'
   - id: sh
     schedule: { cron: "0 9 * * *" }
     kind: shell

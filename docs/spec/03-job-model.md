@@ -301,7 +301,7 @@ agent:
 | `session` | `herdr-cron`; `current` with `pane` | Herdr session name. `current` means the session the daemon itself lives in. |
 | `worktree` | `false` | `false` runs in `cwd`. A string creates/reuses a Herdr worktree on that branch and runs there. |
 | `wait_timeout` | job `timeout` | Passed to `agent prompt --wait --timeout`. |
-| `pane` | unset | A Herdr pane id (`herdr agent list`'s `pane_id`). When set, the run creates nothing: it types `prompt` into the agent already running in that pane, in `session`, without the preamble (§3.3), and succeeds once that agent starts working on it. `agent_kind`, `capture`, `no_op_marker`, `worktree` and `wait_timeout` do not apply. See `07-herdr-integration.md` §3.2. |
+| `pane` | unset | A Herdr pane id (`herdr agent list`'s `pane_id`). When set, the run creates nothing: it types `prompt` into the agent already running in that pane, in `session`, without the preamble (§3.3), and succeeds once that agent starts working on it. `agent_kind`, `capture`, `no_op_marker`, `worktree` and `wait_timeout` do not apply. Requires the job's `cwd`, which the run checks against the pane's agent. See `07-herdr-integration.md` §3.2. |
 
 The full execution sequence, its failure taxonomy, and the trust pre-flight are specified in
 [`07-herdr-integration.md`](07-herdr-integration.md). The domain-level contract here is only:
