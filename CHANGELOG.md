@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/huketo/herdr-cron/compare/v0.2.4...v0.3.0) (2026-11-30)
+
+
+### Features
+
+* **runner:** prompt an agent already open in a Herdr pane ([#37](https://github.com/huketo/herdr-cron/issues/37)) ([4ddbc73](https://github.com/huketo/herdr-cron/commit/4ddbc73778c45522e0abc9c61cae435284359e8f))
+* **tui:** add a new-job form, opened from a Herdr key ([#34](https://github.com/huketo/herdr-cron/issues/34)) ([688500d](https://github.com/huketo/herdr-cron/commit/688500d5d0ace7769ca514334965d3fa0c4ef06c))
+* **tui:** edit a job with e, writing only the fields that changed ([#36](https://github.com/huketo/herdr-cron/issues/36)) ([feacd40](https://github.com/huketo/herdr-cron/commit/feacd40a18d81638e4e3aad2576f6a1fbfbf2b72))
+* **tui:** sort the job list by next run, toggled with s ([#35](https://github.com/huketo/herdr-cron/issues/35)) ([936f099](https://github.com/huketo/herdr-cron/commit/936f09905f0a139947d0c09825fb323499661b4d))
+
+
+### Bug fixes
+
+* **config:** write jobs.yaml in block style when a job is added ([#33](https://github.com/huketo/herdr-cron/issues/33)) ([b5b3db6](https://github.com/huketo/herdr-cron/commit/b5b3db6792470cf633c8dc0c0fea740da44cd0ad))
+* **tui:** bind the enable/disable toggle to the space key's v2 name ([#32](https://github.com/huketo/herdr-cron/issues/32)) ([bc3eda1](https://github.com/huketo/herdr-cron/commit/bc3eda12694e7f002bc56d8b4e34daa954f2b80d))
+
 ## [0.2.4](https://github.com/huketo/herdr-cron/compare/v0.2.3...v0.2.4) (2026-10-20)
 
 

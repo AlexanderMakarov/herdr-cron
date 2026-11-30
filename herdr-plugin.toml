@@ -17,7 +17,7 @@ id = "huketo.herdr-cron"
 name = "herdr-cron"
 # release-please owns this line via the `$.version` extra-files jsonpath, which
 # is why it must stay a top-level key rather than moving under a table.
-version = "0.2.4"
+version = "0.3.0"
 # The floor is the version the headless orchestration path was probed against;
 # every claim in docs/spec/07-herdr-integration.md rests on it.
 min_herdr_version = "0.8.2"
