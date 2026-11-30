@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"runtime"
@@ -28,6 +29,17 @@ func typeText(t *testing.T, m *Model, s string) *Model {
 		m, _ = press(t, m, tea.KeyPressMsg{Code: r, Text: string(r)})
 	}
 	return m
+}
+
+// paneContext encodes HERDR_PLUGIN_CONTEXT_JSON the way Herdr does. Pasting a path into a
+// JSON literal breaks on Windows, where `C:\Users\…` holds the invalid escape `\U`.
+func paneContext(t *testing.T, fields map[string]string) string {
+	t.Helper()
+	b, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
 }
 
 var (
@@ -67,7 +79,7 @@ func loadJob(t *testing.T, m *Model, id string) *model.Resolved {
 func TestNewJobFormWritesAShellJobInTheOriginPaneCwd(t *testing.T) {
 	origin := t.TempDir()
 	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON",
-		`{"workspace_cwd":"/elsewhere","focused_pane_cwd":"`+origin+`"}`)
+		paneContext(t, map[string]string{"workspace_cwd": "/elsewhere", "focused_pane_cwd": origin}))
 	m := newSized(t, 110, 32)
 
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
@@ -115,7 +127,7 @@ func TestNewJobFormWritesAShellJobInTheOriginPaneCwd(t *testing.T) {
 
 func TestNewJobFormWritesAnAgentJob(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // the trust pre-flight reads ~/.claude.json
-	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{"focused_pane_cwd":"`+t.TempDir()+`"}`)
+	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", paneContext(t, map[string]string{"focused_pane_cwd": t.TempDir()}))
 	m := newSized(t, 110, 32)
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 
@@ -205,10 +217,13 @@ func TestNewJobFormSuffixesATakenID(t *testing.T) {
 // The everyday case: a reminder is a name and a schedule. The pre-filled command shows the
 // name through $HERDR_CRON_JOB_NAME, so nothing else is typed.
 func TestNewJobFormDefaultsToAReminder(t *testing.T) {
-	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{"focused_pane_cwd":"`+t.TempDir()+`"}`)
+	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", paneContext(t, map[string]string{"focused_pane_cwd": t.TempDir()}))
 	m := newSized(t, 110, 32)
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 	reminder := defaultReminder(runtime.GOOS)
+	if reminder == "" {
+		t.Skipf("no default reminder on %s", runtime.GOOS)
+	}
 	if got := m.form.value(fieldBody); got != reminder {
 		t.Fatalf("command = %q, want the default reminder", got)
 	}
@@ -319,7 +334,7 @@ func TestNewJobFormWrapsFreeTextInsideItsField(t *testing.T) {
 }
 
 func TestNewJobFormEnterInCommandIsANewLine(t *testing.T) {
-	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", `{"focused_pane_cwd":"`+t.TempDir()+`"}`)
+	t.Setenv("HERDR_PLUGIN_CONTEXT_JSON", paneContext(t, map[string]string{"focused_pane_cwd": t.TempDir()}))
 	m := newSized(t, 110, 40)
 	m, _ = press(t, m, tea.KeyPressMsg{Code: 'n', Text: "n"})
 	m = typeText(t, m, "Two steps")
