@@ -42,13 +42,20 @@ func TestOpenPluginPaneSendsTheDocumentedRequest(t *testing.T) {
 	}
 }
 
-// open-tui maps these two shapes onto herdr_error and herdr_unavailable.
+// open-tui maps a refusal onto herdr_error, and no server or no binary onto herdr_unavailable.
 func TestOpenPluginPaneErrorKinds(t *testing.T) {
 	bin, _ := fakeHerdr(t,
 		`{"id":"cli:plugin","error":{"code":"plugin_pane_not_found","message":"plugin pane not found"}}`, 1)
 	err := (&Client{bin: bin}).OpenPluginPane(context.Background(), "x", "tui", "split", "")
 	if Code(err) != "plugin_pane_not_found" || errors.Is(err, ErrUnavailable) {
 		t.Fatalf("a refusal = %v, want Herdr's error body, not unavailable", err)
+	}
+
+	bin, _ = fakeHerdr(t,
+		`{"id":"cli:plugin","error":{"code":"server_not_running","message":"no herdr server is running"}}`, 1)
+	err = (&Client{bin: bin}).OpenPluginPane(context.Background(), "x", "tui", "split", "")
+	if !errors.Is(err, ErrUnavailable) || Code(err) != "server_not_running" {
+		t.Fatalf("no server = %v, want ErrUnavailable that keeps Herdr's code", err)
 	}
 
 	missing := filepath.Join(t.TempDir(), "no-herdr")
