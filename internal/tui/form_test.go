@@ -281,6 +281,10 @@ func TestDefaultReminderUsesTheEnvironmentNotInterpolation(t *testing.T) {
 	if !strings.Contains(defaultReminder("linux"), "-t 0") {
 		t.Error("the Linux reminder expires; it must stay until clicked")
 	}
+	// A name that starts with "-" (a bulleted list) failed as "Unknown option".
+	if !strings.Contains(defaultReminder("linux"), `-- "$(basename`) {
+		t.Error("the Linux reminder does not end its options before the name")
+	}
 	if defaultReminder("windows") != "" {
 		t.Error("windows has no default reminder")
 	}
@@ -340,6 +344,9 @@ func TestNewJobFormWrapsFreeTextInsideItsField(t *testing.T) {
 var (
 	keyShiftEnter = tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModShift}
 	keyCtrlJ      = tea.KeyPressMsg{Code: 'j', Mod: tea.ModCtrl}
+	// What a terminal sends for shift+enter when it is set to ESC CR, as WezTerm and
+	// Alacritty commonly are for Claude Code.
+	keyAltEnter = tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModAlt}
 )
 
 // enter always moves on; shift+enter (or ctrl+j, the LF byte, for terminals that cannot
@@ -354,8 +361,13 @@ func TestNewJobFormLineBreaksAndEnter(t *testing.T) {
 	m = typeText(t, m, "Two steps")
 	m, _ = press(t, m, keyShiftEnter)
 	m = typeText(t, m, "in one job")
+	m, _ = press(t, m, keyAltEnter)
+	m = typeText(t, m, "and a third line")
 	if m.form.focus != fieldName {
-		t.Fatal("shift+enter in Name left the field")
+		t.Fatal("shift+enter or alt+enter in Name left the field")
+	}
+	if got := m.form.inputs[fieldName].Value(); got != "Two steps\nin one job\nand a third line" {
+		t.Fatalf("name is %q", got)
 	}
 	m, _ = press(t, m, keyEnter)
 	if m.form.focus != fieldKind {
@@ -377,8 +389,8 @@ func TestNewJobFormLineBreaksAndEnter(t *testing.T) {
 	m.form.inputs[fieldSchedule].SetValue("+1h")
 	m, cmd := press(t, m, tea.KeyPressMsg{Code: 's', Mod: tea.ModCtrl})
 	m = submit(t, m, cmd)
-	j := loadJob(t, m, "two-steps-in-one-job")
-	if j.Name != "Two steps\nin one job" {
+	j := loadJob(t, m, "two-steps-in-one-job-and-a-third-line")
+	if j.Name != "Two steps\nin one job\nand a third line" {
 		t.Errorf("name = %q, want the line break kept", j.Name)
 	}
 	if p, ok := j.Payload.(model.ShellPayload); !ok || p.Command != "make build\nmake test" {

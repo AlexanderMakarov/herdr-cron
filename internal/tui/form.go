@@ -81,8 +81,9 @@ func defaultReminder(goos string) string {
 	case "windows":
 		return ""
 	}
-	// No expiry (-t 0): the notification daemon keeps it until it is clicked.
-	return `notify-send -t 0 -a herdr-cron "$(basename "$PWD")" "$HERDR_CRON_JOB_NAME"`
+	// No expiry (-t 0): the notification daemon keeps it until it is clicked. "--" ends the
+	// options, so a name that starts with "-" (a bulleted list) is text, not an option.
+	return `notify-send -t 0 -a herdr-cron -- "$(basename "$PWD")" "$HERDR_CRON_JOB_NAME"`
 }
 
 // toggleKind switches shell ↔ agent. The default reminder is a shell command, so it leaves
@@ -326,7 +327,7 @@ func (f *jobForm) view(width, height int) string {
 	rows = append(rows,
 		lipgloss.JoinHorizontal(lipgloss.Top,
 			styleButton.Render("save ctrl+s"), " ", styleButton.Render("cancel esc")),
-		styleDim.Render(truncate("enter/tab next field · shift+enter or ctrl+j new line · ctrl+u clear to line start", width)))
+		styleDim.Render(truncate("enter/tab next field · shift+enter, alt+enter or ctrl+j new line · ctrl+u clear to line start", width)))
 	return lipgloss.JoinVertical(lipgloss.Left, rows...)
 }
 

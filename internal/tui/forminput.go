@@ -64,8 +64,9 @@ func (l *lineInput) setWidth(w int) {
 //
 // enter belongs to the form (next field, or save on the last one), so a line break is
 // shift+enter or ctrl+enter, which Bubble Tea v2 can tell apart because it asks the
-// terminal for the kitty keyboard protocol, or ctrl+j, the LF byte itself, which works in
-// any terminal.
+// terminal for the kitty keyboard protocol; alt+enter, which is what a terminal without
+// that protocol is commonly set to send for shift+enter (ESC CR, as Claude Code's
+// terminal setup suggests); or ctrl+j, the LF byte itself, which works in any terminal.
 type areaInput struct {
 	textarea.Model
 }
@@ -82,7 +83,7 @@ func newAreaInput() *areaInput {
 	ta.MinHeight = 1
 	ta.MaxHeight = 3
 	ta.MaxContentHeight = contentRowLimit
-	ta.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "ctrl+enter", "ctrl+j"))
+	ta.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("shift+enter", "ctrl+enter", "alt+enter", "ctrl+j"))
 	// The default styles highlight the cursor's row; in a form that reads as a selection.
 	st := ta.Styles()
 	st.Focused.CursorLine = lipgloss.NewStyle()
