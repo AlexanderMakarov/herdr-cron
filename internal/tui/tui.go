@@ -206,8 +206,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.form.err = msg.err.Error()
 			return m, nil
 		}
+		verb := " added to jobs.yaml"
+		if msg.updated {
+			verb = " updated in jobs.yaml"
+		}
 		m.form = nil
-		m.setStatus("✓ " + msg.id + " added to jobs.yaml")
+		m.setStatus("✓ " + msg.id + verb)
 		return m, m.refresh()
 
 	case actionDoneMsg:
@@ -442,6 +446,8 @@ func (m *Model) keyJobs(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case key.Matches(msg, m.keys.NewJob):
 		return m.openForm()
+	case key.Matches(msg, m.keys.Edit):
+		return m.openEditForm(m.cursorJob())
 	}
 	m.moveFocused(msg)
 	return nil
@@ -469,6 +475,8 @@ func (m *Model) keyDetail(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, m.keys.Delete):
 		m.openDeleteModal(m.selected)
 		return nil
+	case key.Matches(msg, m.keys.Edit):
+		return m.openEditForm(m.selected)
 	}
 	m.moveFocused(msg)
 	return nil
@@ -594,10 +602,20 @@ func (m *Model) openDeleteModal(id string) {
 	}
 }
 
-// ---------------------------------------------------------------- new job
+// ---------------------------------------------------------------- job form
 
 func (m *Model) openForm() tea.Cmd {
 	m.form = newJobForm(defaultCwd(os.Getenv, os.Getwd))
+	return m.form.init()
+}
+
+// openEditForm opens the form on a job as it is now in jobs.yaml.
+func (m *Model) openEditForm(id string) tea.Cmd {
+	v, ok := m.snap.Job(id)
+	if !ok {
+		return nil
+	}
+	m.form = newEditForm(v.Job)
 	return m.form.init()
 }
 
@@ -617,6 +635,9 @@ func (m *Model) keyForm(msg tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		m.form.saving = true
+		if m.form.editID != "" {
+			return m.updateJob(e)
+		}
 		return m.addJob(e)
 	}
 	return cmd
@@ -636,5 +657,20 @@ func (m *Model) addJob(e config.Edit) tea.Cmd {
 			return jobAddedMsg{id: e.ID, err: fmt.Errorf("not written: %s", issues[0].String())}
 		}
 		return jobAddedMsg{id: e.ID}
+	}
+}
+
+// updateJob writes an edit through config.UpdateJob, the code path of `herdr-cron job update`.
+func (m *Model) updateJob(e config.Edit) tea.Cmd {
+	roots := m.roots
+	return func() tea.Msg {
+		_, issues, err := config.Apply(roots.JobsFile(), config.UpdateJob(e))
+		switch {
+		case err != nil:
+			return jobAddedMsg{id: e.ID, updated: true, err: err}
+		case len(issues) > 0:
+			return jobAddedMsg{id: e.ID, updated: true, err: fmt.Errorf("not written: %s", issues[0].String())}
+		}
+		return jobAddedMsg{id: e.ID, updated: true}
 	}
 }

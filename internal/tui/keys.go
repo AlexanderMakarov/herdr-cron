@@ -20,6 +20,7 @@ type KeyMap struct {
 	Cancel        key.Binding
 	Delete        key.Binding
 	NewJob        key.Binding
+	Edit          key.Binding
 	Copy          key.Binding
 	Follow        key.Binding
 	Reload        key.Binding
@@ -50,6 +51,7 @@ func DefaultKeyMap() KeyMap {
 		Cancel:        key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "cancel run")),
 		Delete:        key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
 		NewJob:        key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "new job")),
+		Edit:          key.NewBinding(key.WithKeys("e"), key.WithHelp("e", "edit")),
 		Copy:          key.NewBinding(key.WithKeys("y"), key.WithHelp("y", "copy")),
 		Follow:        key.NewBinding(key.WithKeys("F"), key.WithHelp("F", "follow")),
 		Reload:        key.NewBinding(key.WithKeys("ctrl+r"), key.WithHelp("ctrl+r", "reload")),
@@ -69,7 +71,7 @@ func (k KeyMap) ShortHelp() []key.Binding {
 	return []key.Binding{
 		// ↑/↓ lives in the `?` view: it is the one entry nobody needs advertised, and the
 		// line must stay inside an 110-cell terminal.
-		k.NewJob, k.NextPane, k.Open, k.Back, k.ToggleEnabled, k.RunNow, k.MouseMode, k.Help, k.Quit,
+		k.NewJob, k.Edit, k.NextPane, k.Open, k.Back, k.ToggleEnabled, k.RunNow, k.MouseMode, k.Help, k.Quit,
 	}
 }
 
@@ -79,7 +81,7 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.PageUp, k.PageDown, k.Top, k.Bottom},
 		{k.Open, k.Back, k.NextPane, k.Reload},
-		{k.NewJob, k.ToggleEnabled, k.RunNow, k.Cancel, k.Delete},
+		{k.NewJob, k.Edit, k.ToggleEnabled, k.RunNow, k.Cancel, k.Delete},
 		{k.Copy, k.Follow, k.MouseMode, k.Help, k.Quit},
 	}
 }

@@ -13,12 +13,13 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/huketo/herdr-cron/internal/config"
+	"github.com/huketo/herdr-cron/internal/model"
 	"github.com/huketo/herdr-cron/internal/schedule"
 )
 
-// The new-job form: a keyboard-only modal over the job list that writes through
-// config.AddJob, the same path `herdr-cron job add` takes, so there is still exactly one
-// YAML writer (docs/spec/06-tui.md §1.2).
+// The job form: a keyboard-only modal over the job list that writes through config.AddJob
+// for a new job and config.UpdateJob for an edited one, the paths `herdr-cron job add` and
+// `job update` take, so there is still exactly one YAML writer (docs/spec/06-tui.md §1.2).
 
 type formField int
 
@@ -45,12 +46,25 @@ type jobForm struct {
 	// reminder is the command a shell job starts with: a desktop notification showing the
 	// job's name, which makes "name + schedule + save" a complete reminder. "" disables it.
 	reminder string
+	// editID is the job being edited, "" for a new one. orig is what the form opened with:
+	// an edit writes only the fields that differ from it.
+	editID string
+	orig   formValues
 }
 
-// jobAddedMsg reports the write. On failure the form stays open with what was typed.
+// formValues are the job fields the form shows, as they are written: body is the command
+// or the prompt itself, even when the form shows an agent's prompt as "the name".
+type formValues struct {
+	name, body, schedule, cwd string
+	agent                     bool
+}
+
+// jobAddedMsg reports the write, of a new job or of an edit (updated). On failure the form
+// stays open with what was typed.
 type jobAddedMsg struct {
-	id  string
-	err error
+	id      string
+	updated bool
+	err     error
 }
 
 func newJobForm(cwd string) *jobForm {
@@ -67,6 +81,52 @@ func newJobForm(cwd string) *jobForm {
 	f.inputs[fieldBody].SetValue(f.reminder)
 	f.setBodyPlaceholder()
 	return f
+}
+
+// newEditForm opens the form on an existing job. An agent job whose prompt is its name
+// shows an empty Prompt, so editing the name keeps the two in step.
+func newEditForm(j *model.Resolved) *jobForm {
+	f := newJobForm(j.Cwd)
+	f.editID = j.ID
+	// Compared as the form reads its fields, trimmed: a `|` block keeps a trailing newline,
+	// and an untouched command must not count as changed because of it.
+	f.orig = formValues{name: strings.TrimSpace(j.Name), schedule: scheduleText(j.Schedule), cwd: j.Cwd}
+	shown := ""
+	switch p := j.Payload.(type) {
+	case model.ShellPayload:
+		f.orig.body = strings.TrimSpace(p.Command)
+		shown = f.orig.body
+	case model.AgentPayload:
+		f.orig.agent, f.orig.body = true, strings.TrimSpace(p.Prompt)
+		if f.orig.body != f.orig.name {
+			shown = f.orig.body
+		}
+	}
+	f.agent = f.orig.agent
+	f.inputs[fieldName].SetValue(f.orig.name)
+	f.inputs[fieldBody].SetValue(shown)
+	f.inputs[fieldSchedule].SetValue(f.orig.schedule)
+	f.setBodyPlaceholder()
+	return f
+}
+
+// scheduleText is a schedule as the Schedule field takes it: the cron expression, the
+// interval ("1h30m", not time.Duration's "1h30m0s"), or the instant.
+func scheduleText(s model.ResolvedSchedule) string {
+	switch s.Type {
+	case "cron":
+		return s.Expression
+	case "every":
+		d := (time.Duration(s.EverySec) * time.Second).String()
+		if strings.HasSuffix(d, "m0s") {
+			d = strings.TrimSuffix(d, "0s")
+		}
+		if strings.HasSuffix(d, "h0m") {
+			d = strings.TrimSuffix(d, "0m")
+		}
+		return d
+	}
+	return s.At
 }
 
 // defaultReminder is a notification that stays until it is clicked, titled with the job's
@@ -185,8 +245,9 @@ func (f *jobForm) value(field formField) string {
 	return strings.TrimSpace(f.inputs[field].Value())
 }
 
-// edit validates the form and builds the config.Edit to write. Its ID is only a base:
-// config.AddJobWithFreeID makes it unique under the jobs.yaml lock.
+// edit validates the form and builds the config.Edit to write. For a new job its ID is
+// only a base: config.AddJobWithFreeID makes it unique under the jobs.yaml lock. An edited
+// job keeps its id.
 func (f *jobForm) edit() (config.Edit, error) {
 	body := f.value(fieldBody)
 	if body == "" && f.agent {
@@ -206,24 +267,34 @@ func (f *jobForm) edit() (config.Edit, error) {
 	if expr == "" {
 		return config.Edit{}, errors.New("schedule is required")
 	}
-	r, err := schedule.Resolve(expr, f.now(), time.Local)
-	if err != nil {
-		return config.Edit{}, err
-	}
-	if r.Invalid != nil {
-		return config.Edit{}, r.Invalid
+	// An untouched schedule is not resolved again: a one-shot that already fired has an
+	// instant in the past, and renaming the job must not require a new one.
+	var stored *string
+	if f.editID == "" || expr != f.orig.schedule {
+		r, err := schedule.Resolve(expr, f.now(), time.Local)
+		if err != nil {
+			return config.Edit{}, err
+		}
+		if r.Invalid != nil {
+			return config.Edit{}, r.Invalid
+		}
+		stored = &r.Stored
 	}
 	cwd := f.value(fieldCwd)
-	if cwd == "" {
+	// cwd is optional in jobs.yaml (the daemon's own); an edited job without one keeps it so.
+	if cwd == "" && (f.editID == "" || f.orig.cwd != "") {
 		return config.Edit{}, errors.New("cwd is required")
 	}
 
 	name := f.value(fieldName)
+	if f.editID != "" {
+		return f.changes(name, body, stored, cwd), nil
+	}
 	idSource := name
 	if idSource == "" {
 		idSource = body
 	}
-	e := config.Edit{ID: jobID(idSource), Schedule: &r.Stored, Cwd: &cwd}
+	e := config.Edit{ID: jobID(idSource), Schedule: stored, Cwd: &cwd}
 	if name != "" {
 		e.Name = &name
 	}
@@ -235,6 +306,27 @@ func (f *jobForm) edit() (config.Edit, error) {
 	return e, nil
 }
 
+// changes is the update for an edited job: only what differs from what the form opened
+// with, so the fields the form does not show (env, retry, timezone, …) and the ones left
+// alone stay exactly as written.
+func (f *jobForm) changes(name, body string, schedule *string, cwd string) config.Edit {
+	e := config.Edit{ID: f.editID, Schedule: schedule}
+	if name != f.orig.name {
+		e.Name = &name
+	}
+	if cwd != f.orig.cwd {
+		e.Cwd = &cwd
+	}
+	if f.agent != f.orig.agent || body != f.orig.body {
+		if f.agent {
+			e.Prompt = &body
+		} else {
+			e.Command = &body
+		}
+	}
+	return e
+}
+
 // schedulePreview is the line under the schedule field: what the typed expression means,
 // so a schedule that would never fire is visible before it is written.
 //
@@ -244,6 +336,10 @@ func (f *jobForm) schedulePreview(w int) string {
 	expr := f.value(fieldSchedule)
 	if expr == "" {
 		return styleDim.Render(truncate("once: +2h or an instant · repeat: 30m or cron", w))
+	}
+	if f.editID != "" && expr == f.orig.schedule {
+		// Not resolved again on save, so a fired one-shot is not an error here either.
+		return styleDim.Render(truncate("unchanged", w))
 	}
 	now := f.now()
 	r, err := schedule.Resolve(expr, now, time.Local)
@@ -306,8 +402,12 @@ func (f *jobForm) view(width, height int) string {
 		bodyLabel = "Prompt"
 	}
 
+	title := "New job"
+	if f.editID != "" {
+		title = "Edit job " + f.editID
+	}
 	rows := []string{
-		styleHeader.Render("New job"), "",
+		styleHeader.Render(truncate(title, width)), "",
 		row(fieldName, "Name"),
 		label(fieldKind, "Kind") + kind,
 		row(fieldBody, bodyLabel),

@@ -290,7 +290,7 @@ While a modal is open the underlying screen's bindings MUST be disabled with `ke
 which also drops them from the help bar, since `key.Binding.Enabled()` is false for them
 (`[BB key/key.go:103-108]`). `MouseMode` is the one exception (§6.2).
 
-### 2.5 New-job form
+### 2.5 Job form
 
 `n` on screen 1 composes a form over the screen, the way the modal does (§2.4), as wide as the terminal allows
 (two columns of margin a side). Fields, in tab order: **Name** (optional), **Kind** (`shell` | `agent`, a toggle
@@ -327,6 +327,12 @@ Kind), **Schedule**, **Cwd**.
 - On any error the form stays open with what was typed and the error above its buttons. Only an edit (a key press
   or paste) dismisses the error; the inputs' cursor-blink messages reach the form too and MUST NOT.
 - Mouse events are ignored while the form is open, so a stray click cannot discard typed text.
+- `e` on screen 1 (the cursor's job) or 2 (the selected job) opens the same form on an existing job, titled
+  `Edit job <id>`, filled from the job as loaded. An agent prompt equal to the name shows as an empty Prompt, so
+  it follows a new name. Saving writes `config.Apply(config.UpdateJob)` — the `job update` path — with only the
+  fields that differ from what the form opened with; the id never changes, and every field the form does not
+  show (env, timeout, retry, timezone, …) stays as written. An untouched Schedule is not resolved again, so a
+  one-shot whose instant has passed can still be renamed; a changed one is validated like a new job's.
 
 ## 3. Message vocabulary
 
@@ -501,6 +507,7 @@ One `KeyMap` struct of `key.Binding` values built with
 | `Cancel` | `x` | `x cancel run` | 1, 2, 3 | — (destructive; no button) |
 | `Delete` | `d` | `d delete` | 2 | click `btn.job.delete` |
 | `NewJob` | `n` | `n new job` | 1 | — (the form is keyboard-only, §2.5) |
+| `Edit` | `e` | `e edit` | 1, 2 | — (the form is keyboard-only, §2.5) |
 | `Copy` / `Follow` | `y` / `F` | `y copy · F follow` | 3 | click `btn.copy` / — |
 | `Filter` / `Reload` | `/` / `ctrl+r` | `/ filter · ctrl+r reload` | 1 / 1, 2, 3 | click the filter field / — |
 | `MouseMode` | `m` | `m mouse: on` / `m mouse: off` | all | click `hdr.mouse`, only while mouse is on (§6.2) |
