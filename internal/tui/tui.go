@@ -294,6 +294,17 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return m.refresh()
 	}
 
+	if m.screen != screenRuns {
+		copyPrompt := key.Matches(msg, m.keys.CopyPrompt)
+		if copyPrompt || key.Matches(msg, m.keys.CopyJobName) {
+			id := m.selected
+			if m.screen == screenJobs {
+				id = m.cursorJob()
+			}
+			return m.copyJobText(id, copyPrompt)
+		}
+	}
+
 	switch m.screen {
 	case screenJobs:
 		return m.keyJobs(msg)
@@ -604,6 +615,24 @@ func (m *Model) trigger(id, action, label string) tea.Cmd {
 		}
 		return actionDoneMsg{what: id + ": " + label}
 	}
+}
+
+func (m *Model) copyJobText(id string, prompt bool) tea.Cmd {
+	v, ok := m.snap.Job(id)
+	if !ok {
+		return nil
+	}
+	if prompt {
+		p, ok := v.Job.Payload.(model.AgentPayload)
+		if !ok || p.Prompt == "" {
+			m.setStatus("this job has no prompt")
+			return nil
+		}
+		m.setStatus("copied the job prompt to the clipboard")
+		return tea.SetClipboard(p.Prompt)
+	}
+	m.setStatus("copied the job name to the clipboard")
+	return tea.SetClipboard(orID(v.Job.Name, v.Job.ID))
 }
 
 func (m *Model) copyOutput() tea.Cmd {

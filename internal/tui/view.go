@@ -729,7 +729,12 @@ func (m *Model) renderFooter() string {
 		return truncate(styleInfo.Render(m.status), m.width)
 	}
 	m.help.ShowAll = m.showFullHelp
-	return m.help.View(m.keys)
+	keys := m.keys
+	if m.screen == screenRuns {
+		keys.CopyJobName.SetEnabled(false)
+		keys.CopyPrompt.SetEnabled(false)
+	}
+	return m.help.View(keys)
 }
 
 func pauseLabel(v JobView) string {
