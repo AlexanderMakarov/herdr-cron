@@ -76,8 +76,9 @@ func DefaultKeyMap() KeyMap {
 func (k KeyMap) ShortHelp() []key.Binding {
 	return []key.Binding{
 		// ↑/↓ lives in the `?` view: it is the one entry nobody needs advertised, and the
-		// line must stay inside an 110-cell terminal.
-		k.NewJob, k.Edit, k.CopyJobName, k.NextPane, k.Open, k.Back, k.ToggleEnabled, k.RunNow, k.MouseMode, k.Help, k.Quit,
+		// line must stay inside an 110-cell terminal. The copy keys live there too: listed
+		// here, they push Help and Quit off the end.
+		k.NewJob, k.Edit, k.NextPane, k.Open, k.Back, k.ToggleEnabled, k.RunNow, k.MouseMode, k.Help, k.Quit,
 	}
 }
 
@@ -87,7 +88,26 @@ func (k KeyMap) FullHelp() [][]key.Binding {
 	return [][]key.Binding{
 		{k.Up, k.Down, k.PageUp, k.PageDown, k.Top, k.Bottom},
 		{k.Open, k.Back, k.NextPane, k.Sort, k.Reload},
-		{k.NewJob, k.Edit, k.ToggleEnabled, k.RunNow, k.Cancel, k.Delete},
-		{k.CopyJobName, k.CopyPrompt, k.Copy, k.Follow, k.MouseMode, k.Help, k.Quit},
+		{k.NewJob, k.Edit, k.CopyJobName, k.CopyPrompt, k.ToggleEnabled, k.RunNow, k.Cancel, k.Delete},
+		{k.Copy, k.Follow, k.MouseMode, k.Help, k.Quit},
 	}
+}
+
+// forScreen disables the bindings that do nothing on s, so the help bar spends its width
+// on the keys that work there (docs/spec/06-tui.md §5). It is for rendering only.
+func (k KeyMap) forScreen(s screen) KeyMap {
+	var off []*key.Binding
+	switch s {
+	case screenJobs:
+		off = []*key.Binding{&k.Back, &k.Copy, &k.Follow}
+	case screenDetail:
+		off = []*key.Binding{&k.NewJob, &k.Sort, &k.Copy, &k.Follow}
+	case screenRuns:
+		off = []*key.Binding{&k.NewJob, &k.Edit, &k.Sort, &k.Open, &k.ToggleEnabled, &k.Delete,
+			&k.CopyJobName, &k.CopyPrompt}
+	}
+	for _, b := range off {
+		b.SetEnabled(false)
+	}
+	return k
 }

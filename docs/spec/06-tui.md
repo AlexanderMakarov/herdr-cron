@@ -519,6 +519,7 @@ One `KeyMap` struct of `key.Binding` values built with
 | `NewJob` | `n` | `n new job` | 1 | — (the form is keyboard-only, §2.5) |
 | `Edit` | `e` | `e edit` | 1, 2 | — (the form is keyboard-only, §2.5) |
 | `Sort` | `s` | `s sort: next run/id` | 1 | — |
+| `CopyJobName` / `CopyPrompt` | `c` / `C` | `c copy name · C copy prompt` | 1, 2 | — |
 | `Copy` / `Follow` | `y` / `F` | `y copy · F follow` | 3 | click `btn.copy` / — |
 | `Filter` / `Reload` | `/` / `ctrl+r` | `/ filter · ctrl+r reload` | 1 / 1, 2, 3 | click the filter field / — |
 | `MouseMode` | `m` | `m mouse: on` / `m mouse: off` | all | click `hdr.mouse`, only while mouse is on (§6.2) |
@@ -540,7 +541,8 @@ to be unscrollable while `tab` was already advertised in the help bar.
 **Help-bar rendering.** `pane.help` renders `help.Model.View(km)` after `SetWidth(m.width)`; short
 help is one line, `?` expands to full help. Inapplicable bindings MUST be disabled with
 `key.WithDisabled()` rather than omitted from `ShortHelp`, since `Enabled()` already excludes them
-([R] §4.2). `Quit`, `Help`, and `MouseMode` always show.
+([R] §4.2). `Quit`, `Help`, and `MouseMode` always show. The rows reserved for `pane.help` are the
+rendered help's own height, so full help never runs off the bottom of the screen.
 
 ## 6. Mouse mode toggle and copy
 

@@ -84,6 +84,7 @@ func (m *Model) layout() {
 	if m.width < minWidth {
 		m.width = minWidth
 	}
+	m.help.SetWidth(m.width) // first: the help bar's height decides the panes' height
 	p := m.panes()
 	switch m.screen {
 	case screenJobs:
@@ -96,7 +97,6 @@ func (m *Model) layout() {
 		sizeList(&m.runs, p.first, runColumns)
 		sizeViewport(&m.output, p.second)
 	}
-	m.help.SetWidth(m.width)
 
 	// Rows are rendered at the column widths just computed, so the content is rebuilt
 	// here rather than left one layout behind.
@@ -467,11 +467,10 @@ func (m *Model) bodyHeight() int {
 	return h
 }
 
+// footerHeight is measured, not a constant: a full help taller than the rows reserved for
+// it pushes its own last rows, Help and Quit among them, off the screen.
 func footerHeight(m *Model) int {
-	if m.showFullHelp {
-		return 5
-	}
-	return 1
+	return lipgloss.Height(m.renderHelp())
 }
 
 // renderJobs is screen 1: the job list beside the detail pane.
@@ -728,13 +727,12 @@ func (m *Model) renderFooter() string {
 	if m.status != "" && time.Since(m.statusAt) < 6*time.Second {
 		return truncate(styleInfo.Render(m.status), m.width)
 	}
+	return m.renderHelp()
+}
+
+func (m *Model) renderHelp() string {
 	m.help.ShowAll = m.showFullHelp
-	keys := m.keys
-	if m.screen == screenRuns {
-		keys.CopyJobName.SetEnabled(false)
-		keys.CopyPrompt.SetEnabled(false)
-	}
-	return m.help.View(keys)
+	return m.help.View(m.keys.forScreen(m.screen))
 }
 
 func pauseLabel(v JobView) string {

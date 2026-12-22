@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/huketo/herdr-cron/internal/paths"
 )
@@ -281,6 +282,38 @@ func TestShortHelpAdvertisesThePaneSwitch(t *testing.T) {
 	// asserted apart.
 	if content := m.View().Content; !strings.Contains(content, "pane") {
 		t.Errorf("the footer does not name the pane switch:\n%s", content)
+	}
+}
+
+// Help, Quit and MouseMode are the way out of a frame where the mouse is dead, so neither
+// help view may push them off the screen (docs/spec/06-tui.md §5).
+func TestHelpBarKeepsTheWayOutOnScreen(t *testing.T) {
+	const height = 32
+	for _, tc := range []struct {
+		width int
+		full  bool
+	}{{110, false}, {110, true}, {80, true}} {
+		for _, sc := range screens {
+			t.Run(fmt.Sprintf("%s/width=%d/full=%v", sc.name, tc.width, tc.full), func(t *testing.T) {
+				m := newSized(t, tc.width, height)
+				m.openJob(m.cursorJob())
+				m.gotoScreen(sc.s, sc.focus)
+				if tc.full {
+					m.Update(tea.KeyPressMsg{Code: '?', Text: "?"})
+				}
+
+				lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+				if len(lines) != height {
+					t.Errorf("the frame is %d rows in a %d-row terminal", len(lines), height)
+				}
+				footer := strings.Join(lines[height-footerHeight(m):min(len(lines), height)], "\n")
+				for _, want := range []string{"m mouse", "? help", "q quit"} {
+					if !strings.Contains(footer, want) {
+						t.Errorf("the help bar does not show %q:\n%s", want, footer)
+					}
+				}
+			})
+		}
 	}
 }
 
