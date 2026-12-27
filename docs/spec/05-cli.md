@@ -190,6 +190,8 @@ herdr-cron job cancel <job-id>
   agent that has to choose between `--cron`, `--every`, and `--at` will choose wrong.
 - `--command` implies `kind: shell`; `--prompt` implies `kind: agent`. Supplying both is a usage
   error.
+- `--agent-kind` and `--no-op-marker` change an agent job with or without `--prompt`. On a
+  `kind: shell` job they are refused and nothing is written.
 - `--dry-run` validates and prints the resolved job plus its next five fire times, and writes
   nothing.
 - `job rm --purge` also deletes the job's history and logs. Without it they are retained and a

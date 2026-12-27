@@ -228,3 +228,62 @@ jobs:
 	}
 	apply(Edit{ID: "sh", Pane: &clear, Session: &session})
 }
+
+// `job update` with only agent flags used to drop agent_kind and no_op_marker and still
+// report success: they were written only along with a new prompt.
+func TestAgentFieldsAreWrittenWithoutANewPrompt(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "jobs.yaml")
+	if _, issues, err := Apply(path, AddJob(Edit{
+		ID: "a", Schedule: new("0 9 * * *"), Prompt: new("check CI"),
+	})); err != nil || len(issues) > 0 {
+		t.Fatalf("add: %v %v", err, issues)
+	}
+	loaded, issues, err := Apply(path, UpdateJob(Edit{
+		ID: "a", AgentKind: new("codex"), NoOpMarker: new("NOTHING_TO_DO"), Session: new("default"),
+	}))
+	if err != nil || len(issues) > 0 {
+		t.Fatalf("update: %v %v", err, issues)
+	}
+	j, _ := loaded.Job("a")
+	p, ok := j.Payload.(model.AgentPayload)
+	if !ok {
+		t.Fatalf("payload is %T, want an agent payload", j.Payload)
+	}
+	if p.AgentKind != "codex" || p.NoOpMarker != "NOTHING_TO_DO" || p.Session != "default" || p.Prompt != "check CI" {
+		t.Errorf("payload = %+v", p)
+	}
+}
+
+func TestAgentFieldsAreRefusedForAShellJob(t *testing.T) {
+	t.Parallel()
+	for name, e := range map[string]Edit{
+		"agent kind":   {AgentKind: new("codex")},
+		"no-op marker": {NoOpMarker: new("NOTHING_TO_DO")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "jobs.yaml")
+			if _, issues, err := Apply(path, AddJob(Edit{
+				ID: "s", Schedule: new("0 9 * * *"), Command: new("true"),
+			})); err != nil || len(issues) > 0 {
+				t.Fatalf("add: %v %v", err, issues)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.ID = "s"
+			if _, _, err := Apply(path, UpdateJob(e)); err == nil {
+				t.Error("update succeeded, want an error")
+			}
+			after, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(after) != string(before) {
+				t.Errorf("jobs.yaml changed:\n%s", after)
+			}
+		})
+	}
+}

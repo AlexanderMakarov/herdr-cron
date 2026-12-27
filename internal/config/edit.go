@@ -274,8 +274,14 @@ func applyEdit(node *yaml.Node, e Edit) error {
 	case e.Prompt != nil:
 		setScalar(node, "kind", "agent")
 		mapDelete(node, "shell")
-		agent := mapEnsure(node, "agent")
-		setScalar(agent, "prompt", *e.Prompt)
+		setScalar(mapEnsure(node, "agent"), "prompt", *e.Prompt)
+	}
+	// Like Session below, these apply to any agent job, not only when the prompt changes.
+	if e.AgentKind != nil || e.NoOpMarker != nil {
+		agent := mapGet(node, "agent")
+		if agent == nil {
+			return fmt.Errorf("%s is not an agent job: agent kind and no-op marker do not apply to it", e.ID)
+		}
 		setIfString(agent, "agent_kind", e.AgentKind)
 		setIfString(agent, "no_op_marker", e.NoOpMarker)
 	}
