@@ -248,14 +248,20 @@ func detailText(v JobView) string {
 	}
 	b.WriteString("\n")
 
-	kind := string(j.Kind)
+	line("kind", string(j.Kind))
 	if p, ok := j.Payload.(model.AgentPayload); ok {
-		kind = fmt.Sprintf("agent (%s) · session %s", p.AgentKind, p.Session)
+		// A pane job prompts whatever agent is open there: its agent_kind and no_op_marker
+		// do not apply (docs/spec/03-job-model.md §3.2), so neither is shown.
+		agent := p.AgentKind
 		if p.Pane != "" {
-			kind = fmt.Sprintf("agent in pane %s · session %s", p.Pane, p.Session)
+			agent = "already open in pane " + p.Pane
+		}
+		line("agent", agent)
+		line("session", p.Session)
+		if p.NoOpMarker != "" && p.Pane == "" {
+			line("no-op marker", p.NoOpMarker)
 		}
 	}
-	line("kind", kind)
 	line("schedule", v.ScheduleText()+"  "+j.Schedule.Timezone)
 	line("jitter", fmt.Sprintf("%ds", j.Schedule.JitterSec))
 	line("catchup", string(j.Schedule.Catchup))
@@ -282,9 +288,6 @@ func detailText(v JobView) string {
 	}
 	if p, ok := j.Payload.(model.AgentPayload); ok {
 		b.WriteString("\n" + styleDim.Render("prompt") + "\n" + p.Prompt + "\n")
-		if p.NoOpMarker != "" {
-			line("no-op marker", p.NoOpMarker)
-		}
 	}
 	return b.String()
 }

@@ -209,7 +209,9 @@ way to open a job.
 ```
 ┌ ‹ jobs / nightly-deps ─────────────────────────── mouse: on (m) ────┐
 │ Nightly dependency audit                  [ run ▶ ] [ pause ] [ ✕ ] │
-│ kind          agent (claude)     session herdr-cron                ▲│
+│ kind          agent                                                ▲│
+│ agent         claude                                                │
+│ session       herdr-cron                                            │
 │ schedule      17 3 * * 1-5  Asia/Seoul   jitter 743s                │
 │ enabled       true (source: file)   next  03:29:23 · 09-04 · 09-05  │
 │ failures      0 / 3                 runs today   1 / 4             ▼│
@@ -222,8 +224,8 @@ way to open a job.
 ```
 
 One `job get` read supplies the resolved record, `nextRuns` (five instants), and `recentRuns` (ten
-records) — one round trip per detail screen (`05-cli.md` §3.1). Shown: `kind`, `payload.agentKind`,
-`payload.session`, `schedule.*`, `enabled` with `enabledSource`, `state.nextRunAt`,
+records) — one round trip per detail screen (`05-cli.md` §3.1). Shown: `kind`, `payload.agentKind`
+(for a pane job, the pane whose agent is prompted), `payload.session`, `payload.noOpMarker` when set, `schedule.*`, `enabled` with `enabledSource`, `state.nextRunAt`,
 `state.nextRuns`, `state.consecutiveFailures` vs `limits.maxConsecutiveFailures`, `state.runsToday`
 vs `limits.maxRunsPerDay`, `cwd`, `env`, `timeoutSec`, `concurrency`, `retry`, `notify`. Layer ids:
 `nav.back`, `pane.definition`, `btn.job.run`, `btn.job.pause`, `btn.job.delete`, `pane.runs`,
